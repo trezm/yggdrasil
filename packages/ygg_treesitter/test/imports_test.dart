@@ -22,6 +22,8 @@ const {g, h: k} = require('./gh');
 function lazy() {
   const inner = require('inner');
 }
+var member = require('./mm').b;
+let debug = require('debug')('express:router');
 ''');
       expect(describeImports(symbols), [
         '1 a ← ./m #a',
@@ -34,6 +36,7 @@ function lazy() {
         '7 g ← ./gh #g',
         '7 k ← ./gh #h',
         '9 inner ← inner',
+        '11 member ← ./mm #b',
       ]);
       expect(symbols.package, isNull);
     });
@@ -43,12 +46,15 @@ function lazy() {
 import type {T} from './types';
 import m = require('./req');
 import {x as y} from "./xy";
+const a = require('./m').b;
+const log = require('debug')('x');
 ''';
       for (final path in ['a.ts', 'a.tsx']) {
         expect(describeImports(await _symbols(path, source)), [
           '1 T ← ./types #T',
           '2 m ← ./req',
           '3 y ← ./xy #x',
+          '4 a ← ./m #b',
         ]);
       }
     });

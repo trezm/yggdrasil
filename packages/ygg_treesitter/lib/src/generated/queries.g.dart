@@ -1283,6 +1283,15 @@ const queries = <String, String>{
     function: (identifier) @_require
     arguments: (arguments . (string (string_fragment) @import.source) .)))
   (#eq? @_require "require"))
+; `const a = require('./m').b`: the member `b` of the module.
+((variable_declarator
+  name: (identifier) @import.name
+  value: (member_expression
+    object: (call_expression
+      function: (identifier) @_require
+      arguments: (arguments . (string (string_fragment) @import.source) .))
+    property: (property_identifier) @import.original))
+  (#eq? @_require "require"))
 ((variable_declarator
   name: (object_pattern (shorthand_property_identifier_pattern) @import.name @import.original)
   value: (call_expression
@@ -2681,6 +2690,15 @@ const queries = <String, String>{
   value: (call_expression
     function: (identifier) @_require
     arguments: (arguments . (string (string_fragment) @import.source) .)))
+  (#eq? @_require "require"))
+; `const a = require('./m').b`: the member `b` of the module.
+((variable_declarator
+  name: (identifier) @import.name
+  value: (member_expression
+    object: (call_expression
+      function: (identifier) @_require
+      arguments: (arguments . (string (string_fragment) @import.source) .))
+    property: (property_identifier) @import.original))
   (#eq? @_require "require"))
 ((variable_declarator
   name: (object_pattern (shorthand_property_identifier_pattern) @import.name @import.original)
