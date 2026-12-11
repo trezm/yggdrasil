@@ -313,11 +313,7 @@ typedef _TokenCall = ({int? start, int? end, bool unread, bool viaPath});
 /// The receiver extends leftwards over identifiers joined by `.` or `::`;
 /// where the chain continues past something unreadable (`)`, `]`, `?`, a
 /// literal), the unread part is `_`: `make(x).params.get(…)` → `_.params`.
-_TokenCall? _readTokenCall(
-  SourceText source,
-  Capture name,
-  Capture arguments,
-) {
+_TokenCall? _readTokenCall(SourceText source, Capture name, Capture arguments) {
   final bytes = source.utf8;
   if (arguments.startByte >= bytes.length ||
       bytes[arguments.startByte] != 0x28) {
@@ -366,7 +362,8 @@ _TokenCall? _readTokenCall(
       wordStart--;
     }
     final isIdentifier =
-        wordStart <= b && !(bytes[wordStart] >= 0x30 && bytes[wordStart] <= 0x39);
+        wordStart <= b &&
+        !(bytes[wordStart] >= 0x30 && bytes[wordStart] <= 0x39);
     if (!isIdentifier) {
       // Something unreadable continues the chain: `_` stands for it.
       return (start: separator, end: first, unread: true, viaPath: viaPath);
