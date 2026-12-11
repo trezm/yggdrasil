@@ -93,7 +93,10 @@ than `P` — plus, for constructor calls, the constructors of the type called
 
 A candidate `T` is a **method** when its kind is `method` or `constructor`,
 otherwise a **free function** (this includes functions inside a `mod` or
-`namespace`).
+`namespace`). Test suites, cases and hooks that a call defines
+(`describe('…', fn)`, `test('string', fn)`: `SymbolDef.isTestCase`) are never
+candidates, and never count as a definition of their name: the name is a
+description, not an identifier.
 
 The evidence comes from five places besides the names themselves:
 
@@ -140,6 +143,12 @@ segments on `.`, `::`, `->` and `?.`. Two things are settled before grading:
   type, exactly as if it were a binding declared with it: `new Foo(…).f()`,
   `Foo{…}.f()` / `(&Foo{…}).f()`, `Foo(…).f()` with an upper-case name,
   `Foo::new(…).f()` / `Foo::default().f()`.
+- **Values.** Any other receiver that is the result of a call or of an index
+  (`App::create(…).get()`, `make().run()`, `xs[0].f()`), or whose beginning
+  could not be read (`_.params.get()`), is a value of unknown type. It names
+  no module and no type, so rows 19–23 do not apply to it; it is an untyped
+  receiver (rows 29–32), named by its last segment when that is an
+  identifier.
 
 **Matching an import against a file.** The `source` of an import either
 names the candidate's file (*exact*), points into the directory tree it lies
@@ -159,9 +168,17 @@ The standard library never matches: a Go path whose first segment has no dot
 (`net/http`, `io/fs`), a Rust path starting with `std`, `core` or `alloc`.
 When the import is of a member that may itself be a module (`from . import
 json`, `use crate::util;`), `source` extended by the member is tried first.
+In JS/TS a member can be a namespace re-exported from a sibling file (`import
+{util} from './core/index.js'` with `util.f()`): the module `./core/util` is
+tried, and an exact match there is graded plausible.
 When the module an import names exactly is one of the parsed files and
 defines the name itself, only that definition qualifies; if it is unchanged
 there, the call targets unchanged code and has no edge.
+
+A near match is a guess — nothing shows that the module really re-exports
+the name — so it is never better than weak. A definition marked private (a
+JS/TS top-level definition that its module does not export) cannot be reached
+through an import at all: rows 5, 11 and 20 reject it.
 
 Each candidate is graded by the first row that applies:
 
@@ -172,7 +189,7 @@ Each candidate is graded by the first row that applies:
 | 2 | bare `f()` where `f` is a parameter or local of `P`, or a function defined inside `P` | any | rejected |
 | 3 | bare `f()` | free function in the same file | strong |
 | 4 | bare `f()` and `P`'s file defines a free function `f` in a scope that encloses `P` (changed or not) | free function in another file | rejected |
-| 5 | bare `f()` and `P`'s file imports `f` | free function in another file whose file matches the import: exact / near / not at all | strong / plausible / rejected |
+| 5 | bare `f()` and `P`'s file imports `f` | free function in another file whose file matches the import: exact / near / not at all | strong / weak / rejected |
 | 6 | bare `f()`, neither defined nor imported in `P`'s file — **Go** | free function in the same package (same directory and `package` clause) / elsewhere | plausible / rejected |
 | 7 | same — **Python, Rust, JS/TS** (JS/TS only when the file has at least one import, i.e. is a module) | free function in another file: the file has a wildcard import / it has none | plausible / rejected |
 | 8 | same — any other language, or a JS/TS script without imports | free function in another file | plausible |
@@ -187,9 +204,9 @@ Each candidate is graded by the first row that applies:
 | 17 | self-like receiver | `T`'s qualifier is `P`'s innermost scope (an implementation of the trait whose default method `P` is), or `T`'s innermost scope is a parsed trait / interface | weak |
 | 18 | self-like receiver or `super` | anything else | rejected |
 | 19 | `X.f()` / `X::f()` / `m::f()` where the last segment equals `T`'s innermost scope name (a type, an inline module, or a JS object such as `app.init = function`) | any | strong |
-| 20 | `m.f()` / `m::f()` where the receiver's first segment is an import of `P`'s file (and not a parameter or local of `P`): the receiver names the module `source` + remaining segments | free function whose file matches that module: exact / near / not at all | strong / plausible / rejected |
+| 20 | `m.f()` / `m::f()` where the receiver's first segment is an import of `P`'s file (and not a parameter or local of `P`): the receiver names the module `source` + remaining segments | free function whose file matches that module: exact / near / not at all | strong / weak / rejected |
 | 21 | `m.f()` / `m::f()` where the last segment equals a module name of `T`'s file, and the receiver can be a module without being imported: reached by path in languages with a path syntax (Rust, C++); in Dart and languages without import records, not a parameter or local of `P`. Never in Go, Python and JS/TS, where a module is only reachable through an import | free function | strong |
-| 22 | `Tr::f(x)` where the last segment equals `T`'s qualifier (trait-qualified call; which implementation runs depends on the type of `x`) | method: `Tr` is a universal trait (`Default`, `Clone`, `From`, `Into`, `Display`, `Iterator`, …) / any other trait | rejected / weak |
+| 22 | `Tr::f(x)` where the last segment equals `T`'s qualifier (trait-qualified call; which implementation runs depends on the type of `x`) | method: `Tr` is a universal trait (`Default`, `Clone`, `From`, `Into`, `Display`, `Iterator`, …) implemented for another type than `P`'s / anything else | rejected / weak |
 | 23 | any other receiver that **names a type or namespace**: reached through a path (`mem::swap()`, `Vec::new()`), or its last segment starts with an upper-case letter (`Foo.f()`) | any | rejected |
 | 24 | a literal receiver (`"x".f()`, `[1, 2].f()`, `1.f()`) | any | rejected |
 | 25 | **typed receiver**: a single identifier `x` bound with declared types `Ty, A, B…` (`x: Ty<A, B>`), or a constructed receiver of type `Ty` | method whose innermost scope is `Ty` | strong |

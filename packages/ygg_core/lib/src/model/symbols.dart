@@ -50,6 +50,8 @@ final class SymbolDef {
     this.scope = const [],
     this.qualifier,
     this.supertypes = const [],
+    this.isTestCase = false,
+    this.isPrivate = false,
     String? qualifiedName,
   }) : _qualifiedName = qualifiedName;
 
@@ -75,6 +77,20 @@ final class SymbolDef {
   /// everything that is not a type or interface, and where the language has
   /// no such declaration (Rust: the trait of an `impl` is the [qualifier]).
   final List<String> supertypes;
+
+  /// True for a test suite, case or hook that a call defines
+  /// (`describe('…', fn)`, `it('…', fn)`, `beforeEach(fn)`). Its [name] is a
+  /// description, not an identifier in scope: no call refers to it, and it
+  /// shadows nothing.
+  final bool isTestCase;
+
+  /// True when the syntax shows that the definition cannot be reached from
+  /// another file: a top-level function, class or variable of a JS/TS module
+  /// (a file with at least one `import` or `export`) that is not exported.
+  /// False when it can be, and wherever the language or the file gives no
+  /// such guarantee (Rust privacy is per module, not per file; Go's is per
+  /// package and already follows from the name).
+  final bool isPrivate;
 
   /// Full extent of the definition, INCLUDING the contiguous doc comments,
   /// attributes, annotations and decorators directly above it.
@@ -115,6 +131,11 @@ final class CallRef {
   /// `(SecureJSON{Prefix:p})`, `Foo::new(a)`. One space is kept after the
   /// keywords `new` and `await` (`new Foo(a)`), which would otherwise run
   /// into the name that follows. Null for a bare call such as `bar()`.
+  ///
+  /// Always the whole expression the member is accessed on. Where only its
+  /// end can be read (a call found among the tokens of a macro, after a
+  /// call or an index), the unread part is written as `_`: `_.params` for
+  /// `make(x).params.get(…)` inside `format!(…)`.
   final String? receiver;
 
   /// True when the callee is reached through a namespace path rather than by
