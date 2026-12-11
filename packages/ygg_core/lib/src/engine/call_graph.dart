@@ -6,6 +6,7 @@ import '../model/diff.dart';
 import '../model/symbols.dart';
 import 'attribution.dart';
 import 'call_resolver.dart';
+import 'type_index.dart';
 
 /// The symbols of one file on both sides and the owner of each line.
 final class FileCalls {
@@ -14,12 +15,16 @@ final class FileCalls {
     this.inCallable,
     this.base,
     this.head,
+    this.path,
+    this.previousPath,
   });
 
   /// The calls, bindings and definitions of [attribution]'s file.
   FileCalls.of(FileAttribution attribution, {this.base, this.head})
     : ownerOf = attribution.ownerOf,
-      inCallable = attribution.inCallable;
+      inCallable = attribution.inCallable,
+      path = attribution.change.path,
+      previousPath = attribution.change.previousPath;
 
   final BlockOwner ownerOf;
 
@@ -30,7 +35,18 @@ final class FileCalls {
   final FileSymbols? base;
   final FileSymbols? head;
 
+  /// The file's path ([FileChange.path]); null when unknown, in which case
+  /// the path of the calling block stands in.
+  final String? path;
+
+  /// The base path of a renamed file.
+  final String? previousPath;
+
   FileSymbols? on(DiffSide side) => side == DiffSide.base ? base : head;
+
+  /// The file's path on [side].
+  String? pathOn(DiffSide side) =>
+      side == DiffSide.base ? previousPath ?? path : path;
 }
 
 /// The call edges between [blocks] (all blocks of the analysis, in block
@@ -43,27 +59,36 @@ final class FileCalls {
 /// `resolved` when any of its sites is. Edges are ordered by caller (block
 /// order), then by first site.
 ///
-/// [types] defaults to the index of the symbols of [files].
+/// Calls of each side are resolved against the definitions, imports and
+/// bindings of that side. [types], when given, replaces the index of each
+/// side's parsed files.
 List<CallEdge> resolveCalls({
   required List<ChangeBlock> blocks,
   required List<FileCalls> files,
   TypeIndex? types,
   CallResolverFactory resolverFactory = NameCallResolver.new,
 }) {
-  final index =
+  TypeIndex indexOf(DiffSide side) =>
       types ??
-      TypeIndex.of([
-        for (final f in files) ...[?f.base, ?f.head],
-      ]);
+      TypeIndex.of(
+        [
+          for (final f in files)
+            if (f.pathOn(side) == null) ?f.on(side),
+        ],
+        files: {
+          for (final f in files)
+            if ((f.pathOn(side), f.on(side)) case (final p?, final s?)) p: s,
+        },
+      );
   final byId = {for (final b in blocks) b.id: b};
   final callables = blocks.where((b) => b.kind == BlockKind.callable);
   final headResolver = resolverFactory(
     callables.where((b) => b.headSpan != null),
-    index,
+    indexOf(DiffSide.head),
   );
   final baseResolver = resolverFactory(
     callables.where((b) => b.baseSpan != null),
-    index,
+    indexOf(DiffSide.base),
   );
 
   final sites = <(String, String), List<(CallSite, EdgeConfidence)>>{};
@@ -93,15 +118,24 @@ List<CallEdge> resolveCalls({
         (nestedByOwner[owner.id] ??= {}).add(d.name);
       }
     }
+    final callerFiles = <String, CallerFile>{};
     final scopes = <String, CallerScope>{};
-    CallerScope scopeOf(ChangeBlock caller) => scopes.putIfAbsent(
-      caller.id,
-      () => CallerScope(
-        locals: localsByOwner[caller.id] ?? const [],
-        fileTypes: fileTypes,
-        nestedFunctions: nestedByOwner[caller.id] ?? const {},
-      ),
-    );
+    CallerScope scopeOf(ChangeBlock caller) =>
+        scopes.putIfAbsent(caller.id, () {
+          final path =
+              file.pathOn(side) ??
+              (side == DiffSide.base ? caller.previousPath : null) ??
+              caller.path;
+          return CallerScope(
+            locals: localsByOwner[caller.id] ?? const [],
+            fileTypes: fileTypes,
+            nestedFunctions: nestedByOwner[caller.id] ?? const {},
+            file: callerFiles.putIfAbsent(
+              path,
+              () => CallerFile.of(path, symbols, side: side),
+            ),
+          );
+        });
 
     for (final call in symbols.calls) {
       final caller = byId[file.ownerOf(side, call.line)];

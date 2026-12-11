@@ -90,17 +90,14 @@ ReviewAnalysis buildAnalysis({
   final edges = resolveCalls(
     blocks: blockList,
     files: [
+      // Whole-file blocks own no calls, but their definitions are evidence.
       for (var i = 0; i < files.length; i++)
-        if (!attributions[i].isWholeFile)
-          FileCalls.of(
-            attributions[i],
-            base: files[i].baseSymbols,
-            head: files[i].headSymbols,
-          ),
+        FileCalls.of(
+          attributions[i],
+          base: files[i].baseSymbols,
+          head: files[i].headSymbols,
+        ),
     ],
-    types: TypeIndex.of([
-      for (final f in files) ...[?f.baseSymbols, ?f.headSymbols],
-    ]),
     resolverFactory: resolverFactory,
   );
   final graph = ChangeGraph(
