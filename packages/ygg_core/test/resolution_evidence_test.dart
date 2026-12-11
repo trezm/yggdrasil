@@ -671,6 +671,205 @@ void main() {
     );
   });
 
+  group('imported type names (rows 19 and 25)', () {
+    final caller = fn('src/v3/helpers.ts', 'check', language: 'typescript');
+    final v3 = method(
+      'src/v3/types.ts',
+      'ZodType',
+      'parse',
+      language: 'typescript',
+    );
+    final v4 = method(
+      'src/v4/schemas.ts',
+      'ZodType',
+      'parse',
+      language: 'typescript',
+    );
+    FileSymbols helpers(CallRef c, {List<LocalBinding> bindings = const []}) =>
+        FileSymbols(
+          language: 'typescript',
+          defs: [def('check', end: 3)],
+          calls: [c],
+          bindings: bindings,
+          imports: [imp('ZodType', './types', original: 'ZodType')],
+        );
+
+    test('x: ZodType reaches the imported ZodType only', () {
+      expect(
+        edgesFrom(
+          caller,
+          [v3, v4],
+          {
+            'src/v3/helpers.ts': helpers(
+              callAt('parse', receiver: 'x', line: 2),
+              bindings: const [
+                LocalBinding(name: 'x', line: 1, types: ['ZodType']),
+              ],
+            ),
+          },
+        ),
+        ['src/v3/types.ts#ZodType.parse resolved'],
+      );
+    });
+
+    test('ZodType.create() and new ZodType().parse() too', () {
+      final create = [
+        for (final path in ['src/v3/types.ts', 'src/v4/schemas.ts'])
+          method(path, 'ZodType', 'create', language: 'typescript'),
+      ];
+      expect(
+        edgesFrom(caller, create, {
+          'src/v3/helpers.ts': helpers(
+            callAt('create', receiver: 'ZodType', line: 2),
+          ),
+        }),
+        ['src/v3/types.ts#ZodType.create resolved'],
+      );
+      expect(
+        edgesFrom(
+          caller,
+          [v3, v4],
+          {
+            'src/v3/helpers.ts': helpers(
+              callAt('parse', receiver: 'new ZodType()', line: 2),
+            ),
+          },
+        ),
+        ['src/v3/types.ts#ZodType.parse resolved'],
+      );
+    });
+
+    test('Python: werkzeug\'s Response is not flask\'s', () {
+      final app = fn('src/flask/app.py', 'make_response', language: 'python');
+      final forceType = method(
+        'src/flask/wrappers.py',
+        'Response',
+        'force_type',
+        language: 'python',
+      );
+      List<String> edgesWith(ImportRef import) => edgesFrom(
+        app,
+        [forceType],
+        {
+          'src/flask/app.py': FileSymbols(
+            language: 'python',
+            defs: [def('make_response', end: 3)],
+            calls: [callAt('force_type', receiver: 'Response', line: 2)],
+            imports: [import],
+          ),
+        },
+      );
+      expect(
+        edgesWith(imp('Response', 'werkzeug.wrappers', original: 'Response')),
+        isEmpty,
+      );
+      expect(edgesWith(imp('Response', '.wrappers', original: 'Response')), [
+        'src/flask/wrappers.py#Response.force_type resolved',
+      ]);
+    });
+
+    test('Rust: exact and near imports both qualify', () {
+      CallGrade gradeFrom(String from, String importSource, String target) =>
+          gradeCandidate(
+            fn(from, 'main'),
+            call('get', 'app'),
+            method(target, 'App', 'get'),
+            scope: CallerScope(
+              locals: [
+                bind('app', ['App']),
+              ],
+              file: CallerFile(
+                path: from,
+                language: 'rust',
+                imports: [imp('App', importSource, original: 'App')],
+              ),
+            ),
+          );
+      expect(
+        gradeFrom('src/main.rs', 'crate::app', 'src/app/thruster_app.rs'),
+        CallGrade.strong,
+      );
+      expect(
+        gradeFrom(
+          'examples/x.rs',
+          'thruster',
+          'thruster/src/app/thruster_app.rs',
+        ),
+        CallGrade.strong,
+      );
+      expect(
+        gradeFrom('src/main.rs', 'crate::app', 'src/web/server.rs'),
+        CallGrade.rejected,
+      );
+    });
+
+    test('supertypes and trait implementations are not checked', () {
+      final types = TypeIndex(
+        supertypes: {
+          'ZodType': {'ZodBase'},
+        },
+      );
+      expect(
+        gradeCandidate(
+          caller,
+          call('parse', 'x'),
+          method('src/v4/base.ts', 'ZodBase', 'parse', language: 'typescript'),
+          scope: CallerScope(
+            locals: [
+              bind('x', ['ZodType']),
+            ],
+            file: CallerFile(
+              path: 'src/v3/helpers.ts',
+              language: 'typescript',
+              imports: [imp('ZodType', './types', original: 'ZodType')],
+            ),
+          ),
+          types: types,
+        ),
+        CallGrade.plausible,
+      );
+    });
+  });
+
+  group('row 22: trait-qualified calls', () {
+    final caller = fn('src/ctx.rs', 'new');
+    FileSymbols calling(CallRef c) =>
+        FileSymbols(language: 'rust', defs: [def('new', end: 3)], calls: [c]);
+
+    test('Default::default() reaches no implementation', () {
+      expect(
+        edgesFrom(
+          caller,
+          [
+            method('src/a.rs', 'A', 'default', qualifier: 'Default'),
+            method('src/b.rs', 'B', 'default', qualifier: 'Default'),
+          ],
+          {
+            'src/ctx.rs': calling(
+              callAt('default', receiver: 'Default', viaPath: true, line: 2),
+            ),
+          },
+        ),
+        isEmpty,
+      );
+    });
+
+    test('Handler::handle(x) is a weak, ambiguous edge', () {
+      expect(
+        edgesFrom(
+          caller,
+          [method('src/a.rs', 'A', 'handle', qualifier: 'Handler')],
+          {
+            'src/ctx.rs': calling(
+              callAt('handle', receiver: 'Handler', viaPath: true, line: 2),
+            ),
+          },
+        ),
+        ['src/a.rs#A.handle@Handler ambiguous'],
+      );
+    });
+  });
+
   group('nearest definer', () {
     // class A: def dumps / class B(A): def dumps / class C(B): def run.
     final caller = fn(

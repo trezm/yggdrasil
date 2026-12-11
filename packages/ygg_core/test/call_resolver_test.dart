@@ -386,9 +386,17 @@ void main() {
     });
 
     test('22: trait-qualified call', () {
+      final handle = fn(
+        'src/a.rs',
+        'handle',
+        scope: ['Point'],
+        qualifier: 'Handler',
+      );
+      expect(grade(path('handle', 'Handler'), handle), CallGrade.weak);
+      expect(grade(path('handle', 'Other'), handle), CallGrade.rejected);
+      // A universal trait says nothing about the implementation.
       final fmt = fn('src/a.rs', 'fmt', scope: ['Point'], qualifier: 'Display');
-      expect(grade(path('fmt', 'Display'), fmt), CallGrade.plausible);
-      expect(grade(path('fmt', 'Debug'), fmt), CallGrade.rejected);
+      expect(grade(path('fmt', 'Display'), fmt), CallGrade.rejected);
     });
 
     test('23: receivers that name a type or namespace', () {
