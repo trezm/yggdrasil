@@ -67,9 +67,6 @@ final class SourceText {
   /// UTF-8 offset of the start of [row].
   int lineStartByte(int row) => _lineStartBytes[row];
 
-  /// UTF-16 offset of the start of [row].
-  int lineStartUnit(int row) => _lineStartUnits[row];
-
   /// UTF-16 length of [row] without its `\n` and a `\r` before it.
   int lineLength(int row) {
     final start = _lineStartUnits[row];

@@ -29,9 +29,7 @@ sealed class Predicate {
   /// Throws [FormatException] for malformed or unknown predicates, so a
   /// shipped query cannot silently rely on unsupported semantics.
   static Predicate? parse(String operator, List<PredicateArg> args) {
-    if (operator.endsWith('!') ||
-        operator == 'is?' ||
-        operator == 'is-not?') {
+    if (operator.endsWith('!') || operator == 'is?' || operator == 'is-not?') {
       return null;
     }
     final any = operator.startsWith('any-') && operator != 'any-of?';
@@ -53,7 +51,12 @@ sealed class Predicate {
         if (args.length != 2 || args[1].string == null) {
           throw FormatException('#$operator needs a capture and a pattern');
         }
-        return _Match(subject, rustRegExp(args[1].string!), positive, all: !any);
+        return _Match(
+          subject,
+          rustRegExp(args[1].string!),
+          positive,
+          all: !any,
+        );
       case 'any-of?' when !any:
         if (args.skip(1).any((a) => a.string == null)) {
           throw FormatException('#$operator takes strings only');
@@ -186,7 +189,7 @@ RegExp rustRegExp(String pattern) {
           out.write(inClass ? word : '[$word]');
         case 'W':
           if (inClass) {
-            throw FormatException(r'\W inside a class is unsupported');
+            throw const FormatException(r'\W inside a class is unsupported');
           }
           out.write('[^$word]');
         case 'A':
@@ -246,7 +249,9 @@ RegExp rustRegExp(String pattern) {
         i = close + 2;
         continue;
       }
-      if (c == '[' || pattern.startsWith('&&', i) || pattern.startsWith('--', i)) {
+      if (c == '[' ||
+          pattern.startsWith('&&', i) ||
+          pattern.startsWith('--', i)) {
         throw FormatException('class set operations unsupported in $pattern');
       }
       if (c == ']') inClass = false;

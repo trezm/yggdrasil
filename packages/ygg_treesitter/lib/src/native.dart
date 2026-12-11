@@ -12,24 +12,6 @@ final class YggQuery extends Opaque {}
 /// Values per capture record of [yggRun].
 const yggRecordSize = 9;
 
-/// `YGG_FLAG_*` bits reported by [yggRun].
-abstract final class YggFlags {
-  /// The tree contains ERROR or MISSING nodes.
-  static const hasError = 1 << 0;
-
-  /// Too many simultaneous in-progress matches; some were dropped.
-  static const matchLimit = 1 << 1;
-
-  /// Parsing failed or exceeded the budget; there are no captures.
-  static const parseFailed = 1 << 2;
-
-  /// The query exceeded the budget; captures are partial.
-  static const queryTimeout = 1 << 3;
-
-  /// Allocation failed; captures are partial or absent.
-  static const outOfMemory = 1 << 4;
-}
-
 /// `TSQueryPredicateStepType`.
 abstract final class PredicateStepType {
   /// End of one predicate.
@@ -41,9 +23,6 @@ abstract final class PredicateStepType {
   /// A string id.
   static const string = 2;
 }
-
-@Native<Pointer<Void> Function(Pointer<Utf8>)>(symbol: 'ygg_language')
-external Pointer<Void> yggLanguage(Pointer<Utf8> name);
 
 @Native<
   Pointer<YggQuery> Function(

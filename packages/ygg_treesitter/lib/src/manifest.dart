@@ -149,13 +149,10 @@ final class Manifest {
   factory Manifest.load(Directory packageRoot) {
     final file = File('${packageRoot.path}/grammars.json');
     final json = jsonDecode(file.readAsStringSync()) as Map<String, Object?>;
-    return Manifest._(
-      RuntimePin._(json['runtime'] as Map<String, Object?>),
-      [
-        for (final g in json['grammars'] as List<Object?>)
-          GrammarPin._(g as Map<String, Object?>),
-      ],
-    );
+    return Manifest._(RuntimePin._(json['runtime'] as Map<String, Object?>), [
+      for (final g in json['grammars'] as List<Object?>)
+        GrammarPin._(g as Map<String, Object?>),
+    ]);
   }
 
   /// The tree-sitter runtime.

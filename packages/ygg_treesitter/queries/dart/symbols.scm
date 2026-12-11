@@ -41,6 +41,7 @@
 (class_definition (interface) name: (identifier) @definition.name) @definition.interface
 (mixin_declaration (mixin) . (identifier) @definition.name) @definition.type
 (enum_declaration name: (identifier) @definition.name) @definition.type
+(extension_type_declaration name: (identifier) @definition.name) @definition.type
 ; `extension E on Foo` attaches members to Foo; the extension name qualifies.
 (extension_declaration
   name: (identifier)? @definition.qualifier

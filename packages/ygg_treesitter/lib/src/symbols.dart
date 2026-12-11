@@ -162,7 +162,9 @@ List<SymbolDef> _resolveDefinitions(
 
   for (final def in defs) {
     def.startRow = source.rowOfByte(def.start);
-    def.endRow = source.rowOfByte(def.end > def.start ? def.end - 1 : def.start);
+    def.endRow = source.rowOfByte(
+      def.end > def.start ? def.end - 1 : def.start,
+    );
   }
 
   final result = <SymbolDef>[];
@@ -188,7 +190,8 @@ List<SymbolDef> _resolveDefinitions(
 
     final scope = [
       for (final c in containers) c.nameText(source),
-      if (def.scope case final s?) typeName(source.slice(s.startByte, s.endByte)),
+      if (def.scope case final s?)
+        typeName(source.slice(s.startByte, s.endByte)),
     ];
     final qualifier =
         def.qualifierText(source) ??
@@ -216,9 +219,8 @@ List<SymbolDef> _resolveDefinitions(
       ),
     );
   }
-  // Leading lines can move a start above an earlier sibling's start only if
-  // they overlap it, which _insideOther prevents, so the order is kept; the
-  // stable sort settles equal starts of nested definitions (outer first).
+  // Leading lines moved some starts: re-sort by span, outer before inner,
+  // keeping the extent order on ties.
   final order = List<int>.generate(result.length, (i) => i);
   order.sort((a, b) {
     final byStart = result[a].span.start.compareTo(result[b].span.start);
@@ -296,7 +298,11 @@ final class _Role {
     _ when name.startsWith('definition.') => _Role(
       _RoleType.kind,
       definitionKinds[name.substring('definition.'.length)] ??
-          (throw ArgumentError.value(name, 'capture', 'unknown definition kind')),
+          (throw ArgumentError.value(
+            name,
+            'capture',
+            'unknown definition kind',
+          )),
     ),
     _ => throw ArgumentError.value(name, 'capture', 'unknown symbols capture'),
   };
@@ -345,13 +351,17 @@ final class _Def {
 }
 
 final class _Call {
-  _Call(this.name, this.pattern, List<Capture> receivers, {required this.viaPath})
-    : receiverStart = receivers.isEmpty
-          ? null
-          : receivers.map((c) => c.startByte).reduce((a, b) => a < b ? a : b),
-      receiverEnd = receivers.isEmpty
-          ? null
-          : receivers.map((c) => c.endByte).reduce((a, b) => a > b ? a : b);
+  _Call(
+    this.name,
+    this.pattern,
+    List<Capture> receivers, {
+    required this.viaPath,
+  }) : receiverStart = receivers.isEmpty
+           ? null
+           : receivers.map((c) => c.startByte).reduce((a, b) => a < b ? a : b),
+       receiverEnd = receivers.isEmpty
+           ? null
+           : receivers.map((c) => c.endByte).reduce((a, b) => a > b ? a : b);
 
   final Capture name;
   final int pattern;

@@ -34,11 +34,6 @@ final class TreeSitterAnalyzer implements SyntaxAnalyzer {
   final _queries = <String, CompiledQuery>{};
   bool _disposed = false;
 
-  /// Ids of all supported languages.
-  static List<String> get supportedLanguages => [
-    for (final language in languages) language.id,
-  ];
-
   @override
   String? languageOf(String path) => languageForPath(path)?.id;
 
@@ -92,9 +87,7 @@ final class TreeSitterAnalyzer implements SyntaxAnalyzer {
   CompiledQuery _query(String language, String key) {
     if (_disposed) throw StateError('TreeSitterAnalyzer was disposed');
     return _queries.putIfAbsent('$language:$key', () {
-      final source = queries[key];
-      if (source == null) throw ArgumentError.value(key, 'key', 'no such query');
-      final query = CompiledQuery(language, source);
+      final query = CompiledQuery(language, queries[key]!);
       if (key.endsWith('/symbols.scm')) {
         for (final name in query.captureNames) {
           if (!symbolCaptureNames.contains(name)) {

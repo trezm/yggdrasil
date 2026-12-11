@@ -1,43 +1,15 @@
 ; Syntax highlighting query for typescript.
-; Each section below is an unmodified upstream file, in the order the upstream
-; tree-sitter.json lists them. Licences: see THIRD_PARTY.md.
+; Each section below is an unmodified upstream file. Licences: see
+; THIRD_PARTY.md.
+;
+; Local change: the sections are ordered base-first (JavaScript, then the
+; TypeScript additions), the reverse of
+; tree-sitter-typescript's tree-sitter.json. That list was written for "first
+; match wins", but tree-sitter's highlighter, like ours, lets the LAST pattern
+; that captures a node win; in the upstream order JavaScript's generic
+; `(identifier) @variable` would override TypeScript's parameters, type
+; brackets.
 
-; ==== typescript:queries/highlights.scm (tree-sitter/tree-sitter-typescript v0.23.2, f975a621f4e7)
-; Types
-
-(type_identifier) @type
-(predefined_type) @type.builtin
-
-((identifier) @type
- (#match? @type "^[A-Z]"))
-
-(type_arguments
-  "<" @punctuation.bracket
-  ">" @punctuation.bracket)
-
-; Variables
-
-(required_parameter (identifier) @variable.parameter)
-(optional_parameter (identifier) @variable.parameter)
-
-; Keywords
-
-[ "abstract"
-  "declare"
-  "enum"
-  "export"
-  "implements"
-  "interface"
-  "keyof"
-  "namespace"
-  "private"
-  "protected"
-  "public"
-  "type"
-  "readonly"
-  "override"
-  "satisfies"
-] @keyword
 ; ==== javascript:queries/highlights.scm (tree-sitter/tree-sitter-javascript v0.25.0, 44c892e0be05)
 ; Variables
 ;----------
@@ -242,4 +214,40 @@
   "while"
   "with"
   "yield"
+] @keyword
+; ==== typescript:queries/highlights.scm (tree-sitter/tree-sitter-typescript v0.23.2, f975a621f4e7)
+; Types
+
+(type_identifier) @type
+(predefined_type) @type.builtin
+
+((identifier) @type
+ (#match? @type "^[A-Z]"))
+
+(type_arguments
+  "<" @punctuation.bracket
+  ">" @punctuation.bracket)
+
+; Variables
+
+(required_parameter (identifier) @variable.parameter)
+(optional_parameter (identifier) @variable.parameter)
+
+; Keywords
+
+[ "abstract"
+  "declare"
+  "enum"
+  "export"
+  "implements"
+  "interface"
+  "keyof"
+  "namespace"
+  "private"
+  "protected"
+  "public"
+  "type"
+  "readonly"
+  "override"
+  "satisfies"
 ] @keyword

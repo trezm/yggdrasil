@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:code_assets/code_assets.dart';
 import 'package:hooks/hooks.dart';
 import 'package:native_toolchain_c/native_toolchain_c.dart';
+import 'package:ygg_treesitter/src/fetch.dart';
 import 'package:ygg_treesitter/src/manifest.dart';
 
 /// Compiles the tree-sitter runtime, every grammar in `grammars.json` and the
@@ -14,14 +15,21 @@ void main(List<String> args) async {
 
     final root = Directory.fromUri(input.packageRoot);
     final manifest = Manifest.load(root);
-    final problems = manifest.problems(root);
-    if (problems.isNotEmpty) {
-      throw BuildError(
-        message:
-            'ygg_treesitter: grammar sources are missing or stale '
-            '(${problems.first}); run `$fetchCommand` in '
-            '${root.uri.toFilePath()}',
-      );
+    if (manifest.problems(root).isNotEmpty) {
+      // `dart run` builds hooks before running any script, so this hook
+      // cannot simply fail here: that would also block
+      // `dart run tool/fetch_grammars.dart`. Fetch instead; if that fails,
+      // stop with one actionable line rather than a wall of compiler errors.
+      try {
+        await fetchSources(root, manifest, log: stdout.writeln);
+      } on FetchException catch (e) {
+        stderr.writeln(
+          'ygg_treesitter: grammar sources in third_party/ are missing or '
+          'stale and fetching them failed ($e). Fix that and run '
+          '`$fetchCommand` in ${root.path}',
+        );
+        exit(1);
+      }
     }
 
     final isWindows = input.config.code.targetOS == OS.windows;

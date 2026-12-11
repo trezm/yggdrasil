@@ -70,7 +70,7 @@ final class QueryResult {
   /// Matches in tree-sitter's order.
   final List<QueryMatch> matches;
 
-  /// `YggFlags` bits.
+  /// `YGG_FLAG_*` bits of `src/ygg_ts.h`.
   final int flags;
 
   /// The tree has ERROR or MISSING nodes, or could not be fully analysed.
@@ -80,7 +80,12 @@ final class QueryResult {
 /// A tree-sitter query compiled for one language, with its predicates
 /// parsed into Dart.
 final class CompiledQuery {
-  CompiledQuery._(this.language, this._query, this.captureNames, this._predicates);
+  CompiledQuery._(
+    this.language,
+    this._query,
+    this.captureNames,
+    this._predicates,
+  );
 
   /// Compiles [source] for [language]. Throws [QueryException] when the
   /// language is not compiled in or the query is invalid.

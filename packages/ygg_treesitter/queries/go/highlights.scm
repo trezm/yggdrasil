@@ -1,8 +1,19 @@
 ; Syntax highlighting query for go.
-; Each section below is an unmodified upstream file, in the order the upstream
+; Each section below is an upstream file, in the order the upstream
 ; tree-sitter.json lists them. Licences: see THIRD_PARTY.md.
+;
+; Local change: the "; Identifiers" block of the Go query is moved to the top
+; of its section (marked [reordered]). Upstream orders it for "first match
+; wins", but tree-sitter's highlighter, like ours, lets the LAST pattern that
+; captures a node win, which would turn every function name into @variable.
 
-; ==== go:queries/highlights.scm (tree-sitter/tree-sitter-go v0.25.0, 1547678a9da5)
+; ==== go:queries/highlights.scm (tree-sitter/tree-sitter-go v0.25.0, 1547678a9da5) [reordered]
+; Identifiers
+
+(type_identifier) @type
+(field_identifier) @property
+(identifier) @variable
+
 ; Function calls
 
 (call_expression
@@ -23,12 +34,6 @@
 
 (method_declaration
   name: (field_identifier) @function.method)
-
-; Identifiers
-
-(type_identifier) @type
-(field_identifier) @property
-(identifier) @variable
 
 ; Operators
 
