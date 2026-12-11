@@ -70,7 +70,7 @@ void main() {
       expect(grade(call('f'), testFn, from: testCaller), CallGrade.plausible);
     });
 
-    test('1: a bare call of a local, parameter or nested function', () {
+    test('2: a bare call of a local, parameter or nested function', () {
       final f = fn('src/a.rs', 'f');
       expect(
         grade(call('f'), f, scope: CallerScope(locals: [bind('f')])),
@@ -95,7 +95,7 @@ void main() {
       );
     });
 
-    test('2: constructor calls, bare or qualified', () {
+    test('11: constructor calls, bare or qualified', () {
       final py = fn('m/a.py', 'caller', language: 'python');
       ChangeBlock init(String file, String type) => fn(
         file,
@@ -139,7 +139,7 @@ void main() {
       );
     });
 
-    test('4: bare call, implicit receiver: same scope / other type', () {
+    test('9: bare call, implicit receiver: same scope / other type', () {
       for (final language in implicitReceiverLanguages) {
         final from = method('lib/a.x', 'Server', 'caller', language: language);
         expect(
@@ -155,7 +155,7 @@ void main() {
       }
     });
 
-    test('5: bare call, other languages: method rejected', () {
+    test('10: bare call, other languages: method rejected', () {
       for (final language in ['rust', 'python', 'typescript', 'go', null]) {
         final from = method('a', 'Server', 'caller', language: language);
         expect(
@@ -166,7 +166,7 @@ void main() {
       }
     });
 
-    test('6: path keyword, free function same file / other file', () {
+    test('12: path keyword, free function same file / other file', () {
       expect(grade(path('f', 'self'), fn('src/a.rs', 'f')), CallGrade.strong);
       expect(
         grade(path('f', 'super'), fn('src/b.rs', 'f')),
@@ -183,14 +183,14 @@ void main() {
       );
     });
 
-    test('7: path keyword, method rejected', () {
+    test('13: path keyword, method rejected', () {
       expect(
         grade(path('f', 'self'), method('src/a.rs', 'Server', 'f')),
         CallGrade.rejected,
       );
     });
 
-    test('8: self-like receiver, same scope', () {
+    test('14: self-like receiver, same scope', () {
       for (final c in [
         call('f', 'self'),
         call('f', 'this'),
@@ -219,7 +219,7 @@ void main() {
       );
     });
 
-    test('9: method of a transitive supertype, by self or super', () {
+    test('15: method of a transitive supertype, by self or super', () {
       final types = TypeIndex(
         supertypes: {
           'Server': {'Base'},
@@ -243,7 +243,7 @@ void main() {
       );
     });
 
-    test("10: the trait whose method P implements", () {
+    test("16: the trait whose method P implements", () {
       final impl = fn(
         'src/a.rs',
         'caller',
@@ -268,7 +268,7 @@ void main() {
       );
     });
 
-    test('11: implementations of the trait P belongs to; interfaces', () {
+    test('17: implementations of the trait P belongs to; interfaces', () {
       final defaultMethod = method('src/s.rs', 'Shape', 'describe');
       expect(
         grade(
@@ -297,7 +297,7 @@ void main() {
       );
     });
 
-    test('12: self-like or super, anything else', () {
+    test('18: self-like or super, anything else', () {
       expect(grade(call('f', 'this'), fn('src/a.rs', 'f')), CallGrade.rejected);
       expect(
         grade(call('f', 'super'), fn('src/a.rs', 'f')),
@@ -312,7 +312,7 @@ void main() {
       );
     });
 
-    test('13: last segment is the innermost scope name', () {
+    test('19: last segment is the innermost scope name', () {
       final target = method('src/p.rs', 'Parser', 'parse');
       expect(grade(path('parse', 'Parser'), target), CallGrade.strong);
       expect(
@@ -339,7 +339,7 @@ void main() {
       expect(grade(path('parse', 'Lexer'), target), CallGrade.rejected);
     });
 
-    test('14: module name of a free function, when it can be a module', () {
+    test('21: module name of a free function, when it can be a module', () {
       final js = fn('lib/a.js', 'caller', language: 'javascript');
       expect(
         grade(call('get', 'util'), fn('web/util/index.ts', 'get'), from: js),
@@ -370,13 +370,13 @@ void main() {
       );
     });
 
-    test('15: trait-qualified call', () {
+    test('22: trait-qualified call', () {
       final fmt = fn('src/a.rs', 'fmt', scope: ['Point'], qualifier: 'Display');
       expect(grade(path('fmt', 'Display'), fmt), CallGrade.plausible);
       expect(grade(path('fmt', 'Debug'), fmt), CallGrade.rejected);
     });
 
-    test('16: receivers that name a type or namespace', () {
+    test('23: receivers that name a type or namespace', () {
       expect(
         grade(path('new', 'Vec'), method('src/s.rs', 'Server', 'new')),
         CallGrade.rejected,
@@ -398,7 +398,7 @@ void main() {
       );
     });
 
-    test('17: literal receivers', () {
+    test('24: literal receivers', () {
       final target = method('src/a.py', 'Text', 'strip_all');
       for (final r in ['"x"', "'x'", '[1,2]', '1', '{}', 'r"x"', 'None']) {
         expect(
@@ -410,7 +410,7 @@ void main() {
       expect(grade(call('strip_all', 'value'), target), CallGrade.weak);
     });
 
-    test('18: typed receiver, its type', () {
+    test('25: typed receiver, its type', () {
       final scope = CallerScope(
         locals: [
           bind('s', ['Server']),
@@ -439,7 +439,7 @@ void main() {
       );
     });
 
-    test('19: typed receiver, a supertype or a type argument', () {
+    test('26: typed receiver, a supertype or a type argument', () {
       final types = TypeIndex(
         supertypes: {
           'Server': {'Base'},
@@ -471,7 +471,7 @@ void main() {
       );
     });
 
-    test('20: typed receiver, a trait implementation or an override', () {
+    test('27: typed receiver, a trait implementation or an override', () {
       final types = TypeIndex(
         supertypes: {
           'Special': {'Shape'},
@@ -502,7 +502,7 @@ void main() {
       );
     });
 
-    test('21: typed receiver, anything else', () {
+    test('28: typed receiver, anything else', () {
       final scope = CallerScope(
         locals: [
           bind('s', ['Server']),
@@ -589,7 +589,7 @@ void main() {
       );
     });
 
-    test('22: untyped receiver named like the type', () {
+    test('29: untyped receiver named like the type', () {
       expect(
         grade(call('parse', 'parser'), method('src/p.rs', 'Parser', 'parse')),
         CallGrade.plausible,
@@ -610,7 +610,7 @@ void main() {
       );
     });
 
-    test('23: untyped receiver with name affinity', () {
+    test('30: untyped receiver with name affinity', () {
       final go = fn('ctx.go', 'caller', language: 'go');
       expect(
         grade(
@@ -630,7 +630,7 @@ void main() {
       );
     });
 
-    test('24: untyped receiver, distinctive name', () {
+    test('31: untyped receiver, distinctive name', () {
       final target = method('src/e.rs', 'Engine', 'use_middleware');
       expect(grade(call('use_middleware', 'app'), target), CallGrade.weak);
       expect(grade(call('use_middleware', '(a+b)'), target), CallGrade.weak);
@@ -651,7 +651,7 @@ void main() {
       );
     });
 
-    test('25: untyped receiver, anything else', () {
+    test('32: untyped receiver, anything else', () {
       expect(
         grade(call('get', 'cache'), method('src/h.rs', 'Store', 'get')),
         CallGrade.rejected,
@@ -666,7 +666,7 @@ void main() {
       );
     });
 
-    test('methods without a scope match none of rows 8-12 and 18-24', () {
+    test('methods without a scope match none of rows 14-18 and 25-31', () {
       final anonymous = fn(
         'lib/a.js',
         'use_middleware',
