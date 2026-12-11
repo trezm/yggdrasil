@@ -45,9 +45,10 @@ final class ChangeBlock {
     this.language,
   });
 
-  /// Stable across re-analysis of the same change set:
-  /// - definitions: `<path>#<qualifiedName>` (plus `<qualifier>` and a `~n`
-  ///   ordinal when needed to disambiguate),
+  /// Unique within an analysis and stable across re-analysis of the same
+  /// change set:
+  /// - definitions: `<path>#<qualifiedName>`, then `@<qualifier>` when there
+  ///   is one, then `~n` when several definitions would otherwise share the id,
   /// - file scope: `<path>#`,
   /// - whole file: `<path>`.
   final String id;
@@ -137,7 +138,8 @@ final class ChangeGraph {
     }
   }
 
-  /// All blocks by id, in a stable order (path, then position in file).
+  /// All blocks by id, in block order: the order of the files in the change
+  /// set, then position in the file.
   final Map<String, ChangeBlock> blocks;
 
   /// At most one edge per ordered pair. No self edges.

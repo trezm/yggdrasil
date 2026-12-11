@@ -40,6 +40,8 @@ For a file with symbols on at least one side:
   contains the line; if none, the **innermost container**; if none, file scope.
   Nested functions and closures therefore fold into their outermost enclosing
   function — a change to a closure inside `foo` is a change to `foo`.
+  Definitions nested inside a callable can never own a line and take no part
+  in pairing.
 - A definition's span includes the doc comments / attributes / decorators
   directly above it, so editing a doc comment is a change to that definition.
 - Added lines are attributed through the head symbols.
@@ -61,27 +63,35 @@ yield a single `file` block.
 Tree-sitter gives syntax, not types, so resolution is by **name plus
 evidence**. For a call `c` (callee `name`, optional `receiver` text) inside
 caller block `P`, the candidates are all callable blocks named `name` other
-than `P`. Each candidate `T` is graded:
+than `P` — plus, for constructor calls, the constructors of the type called
+`name` (`Foo(…)` / `new Foo(…)` → Python `__init__`, JS `constructor`, …).
+
+A candidate `T` is a **method** when its kind is `method` or `constructor`,
+otherwise a **free function** (this includes functions inside a `mod` or
+`namespace`). Each candidate is graded by the first row that applies:
 
 | Call shape | Candidate | Grade |
 |---|---|---|
-| bare `f()` | free function, same file | strong |
-| bare `f()` | free function, other file | plausible |
-| bare `f()` | method in the same scope as `P` (implicit `this`) | strong |
-| bare `f()` | method of another type | weak |
-| `self.f()` / `this.f()` / `Self::f()` / `super.f()` / `cls.f()` | same scope as `P` | strong |
-| same | method of another type (inheritance, traits) | weak |
+| constructor call: `name` equals `T`'s innermost scope name and `T` is a constructor | same file / other file | strong / plausible |
+| bare `f()` | free function, same file / other file | strong / plausible |
+| bare `f()`, caller's language has an implicit receiver (Dart, Java, Kotlin, Swift, C++, C#, Scala) | method in the same scope as `P` / of another type | strong / weak |
+| bare `f()`, any other language (Rust, Python, JS/TS, Go) | method | rejected |
+| path call whose last segment is a path keyword: `self::f()` / `super::f()` / `crate::f()` (Rust module-relative paths) | free function, same file / other file | strong / plausible |
+| same | method | rejected |
+| self-like receiver: `self.f()` / `this.f()` / `super.f()` / `cls.f()` by member access, or `Self::f()` by path | method in the same scope as `P` / of another type (inheritance, traits) | strong / weak |
 | same | free function | rejected |
-| `X.f()` / `X::f()` where the last segment of the receiver equals `T`'s innermost scope name | | strong |
-| `m.f()` / `m::f()` where the last segment equals a module name of `T` and `T` is a free function | | strong |
-| `v.f()` where the receiver's last segment, lower-cased and with `_` removed, equals `T`'s innermost scope name treated the same way (`parser.parse()` → `Parser::parse`, `self.http_client.get()` → `HttpClient::get`) | | plausible |
-| any other receiver (a value of unknown type) | method | weak |
-| any other receiver | free function | rejected |
+| `X.f()` / `X::f()` / `m::f()` where the receiver's last segment equals `T`'s innermost scope name (a type, or an inline module) | any | strong |
+| `m.f()` / `m::f()` where the last segment equals a module name of `T`'s file | free function | strong |
+| `Tr::f(x)` where the last segment equals `T`'s qualifier (trait-qualified call) | method | plausible |
+| `v.f()` where the last segment, lower-cased and with `_` removed, equals `T`'s innermost scope name treated the same way (`parser.parse()` → `Parser::parse`, `self.http_client.get()` → `HttpClient::get`) | method | plausible |
+| any other receiver that **names a type or namespace**: reached through a path (`CallRef.viaPath`, e.g. `mem::swap()`, `Vec::new()`), or its last segment starts with an upper-case letter (`Foo.f()`) | any | rejected |
+| any other receiver (a value of unknown type, `x.f()`) | method / free function | weak / rejected |
 
 "Last segment" splits the receiver on `.`, `::`, `->` and `?.` after dropping
-whitespace, leading `&`/`*`/`mut` and trailing `()`/`?`/`!`. The "module
+whitespace, leading `&`/`*`/`mut` and trailing `(...)`/`?`/`!`. The "module
 names" of a block are its file stem and its parent directory name
-(`util.rs`, `util/mod.rs`, `util/index.ts`, Go package directories).
+(`util.rs`, `util/mod.rs`, `util/index.ts`, Go package directories). "Same
+scope as `P`" means equal, non-empty scope lists.
 
 Selection: rejected candidates are dropped; the best non-empty grade wins.
 Ties within a grade are narrowed by locality (same file, else same directory).

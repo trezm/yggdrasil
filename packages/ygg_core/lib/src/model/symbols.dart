@@ -95,6 +95,7 @@ final class CallRef {
     required this.column,
     required this.endColumn,
     this.receiver,
+    this.viaPath = false,
   });
 
   /// Simple name of the callee: `bar` for `foo.bar()`, `Foo::bar()`, `bar()`.
@@ -104,6 +105,13 @@ final class CallRef {
   /// with whitespace removed: `self`, `this.client`, `Foo`, `crate::util`.
   /// Null for a bare call such as `bar()`.
   final String? receiver;
+
+  /// True when the callee is reached through a namespace path rather than by
+  /// member access on a value: `a::b::f()`, `Foo::new()` (Rust `::`). The
+  /// [receiver] then names a module or a type, never a value. Always false in
+  /// languages that use `.` for both (there the resolver falls back to naming
+  /// conventions).
+  final bool viaPath;
 
   /// 1-based line of the callee NAME token.
   final int line;
