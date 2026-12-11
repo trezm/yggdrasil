@@ -620,6 +620,119 @@ end
     ]);
   });
 
+  group('blank changed lines', () {
+    /// `kind base/head text` per row of the diff of [id].
+    List<String> rowsOf(ReviewAnalysis a, String id) => [
+      for (final r in a.diffs[id]!.rows)
+        '${r.kind.name} ${r.baseLine ?? '-'}/${r.headLine ?? '-'} '
+            '${r.text.trim()}${r.inHunk ? ' H' : ''}',
+    ];
+
+    const impl = 'impl Server\n  fn a\n    y()\n  end\nend\n';
+
+    test('a separator before an added method belongs to the method', () {
+      final head =
+          'impl Server\n  fn a\n    y()\n  end\n\n  fn b\n    x()\n  end\nend\n';
+      final a = analyze({'f.toy': (impl, head)});
+      expect(summary(a), ['f.toy#Server.b callable added +4 -0']);
+      expect(rowsOf(a, 'f.toy#Server.b'), [
+        'added -/5  H',
+        'added -/6 fn b H',
+        'added -/7 x() H',
+        'added -/8 end H',
+      ]);
+      final attribution = attributeFile(
+        changeOf('f.toy', impl, head),
+        baseSymbols: parseToy(impl),
+        headSymbols: parseToy(head),
+      );
+      expect(attribution.ownerOf(DiffSide.head, 5), 'f.toy#Server.b');
+      // Unchanged lines of the container have no block.
+      expect(attribution.ownerOf(DiffSide.head, 9), isNull);
+    });
+
+    test('a separator after an added method belongs to the method', () {
+      final head =
+          'impl Server\n  fn a\n    y()\n  end\n  fn b\n    x()\n  end\n\nend\n';
+      final a = analyze({'f.toy': (impl, head)});
+      expect(summary(a), ['f.toy#Server.b callable added +4 -0']);
+      expect(rowsOf(a, 'f.toy#Server.b').last, 'added -/8  H');
+    });
+
+    test('a hunk of blank lines only keeps the default owner', () {
+      final a = analyze({
+        'f.toy': ('fn a\nend\nfn b\nend\n', 'fn a\nend\n\n\nfn b\nend\n'),
+      });
+      expect(summary(a), ['f.toy# fileScope modified +2 -0']);
+    });
+
+    test('blank lines around an added top-level constant', () {
+      final a = analyze({
+        'f.toy': ('fn a\nend\n', 'fn a\nend\n\nconst K\n\nfn c\nend\n'),
+      });
+      // The first blank line goes to `K` (the next non-blank line), the one
+      // after `K` to `c`; no file-scope block.
+      expect(summary(a), [
+        'f.toy#K container added +2 -0',
+        'f.toy#c callable added +3 -0',
+      ]);
+      expect(rowsOf(a, 'f.toy#c').first, 'added -/5  H');
+    });
+
+    test('a removed function takes its separator line', () {
+      final a = analyze({
+        'f.toy': (
+          'fn a\nend\n\nfn b\n  x()\nend\n\nfn c\nend\n',
+          'fn a\nend\n\nfn c\nend\n',
+        ),
+      });
+      expect(summary(a), ['f.toy#b callable removed +0 -4']);
+      expect(rowsOf(a, 'f.toy#b'), [
+        'removed 4/- fn b H',
+        'removed 5/- x() H',
+        'removed 6/- end H',
+        'removed 7/-  H',
+      ]);
+    });
+
+    test('a removed blank line follows the pairing of its neighbour', () {
+      final a = analyze({
+        'f.toy': ('fn a\nend\n\n# doc\nfn b\nend\n', 'fn a\nend\nfn b\nend\n'),
+      });
+      expect(summary(a), ['f.toy#b callable modified +0 -2']);
+      expect(rowsOf(a, 'f.toy#b'), [
+        'removed 3/-  H',
+        'removed 4/- # doc H',
+        'context 5/3 fn b H',
+        'context 6/4 end H',
+      ]);
+    });
+
+    test('a blank line next to a class-level change stays with the class', () {
+      final a = analyze({
+        'f.toy': (
+          'class S\n  fn a\n  end\nend\n',
+          'class S\n  const L\n\n  fn a\n  end\nend\n',
+        ),
+      });
+      expect(summary(a), ['f.toy#S container modified +2 -0']);
+    });
+
+    test('blank lines inside a callable are untouched', () {
+      final a = analyze({
+        'f.toy': (
+          'fn a\n  x()\nend\nfn b\nend\n',
+          'fn a\n  x()\n\nend\n\nfn b\nend\n',
+        ),
+      });
+      // Line 3 is inside `a`; line 5 is a blank-only run outside it.
+      expect(summary(a), [
+        'f.toy#a callable modified +1 -0',
+        'f.toy# fileScope modified +1 -0',
+      ]);
+    });
+  });
+
   test('random programs keep the coverage invariant', () {
     final random = Random(42);
     for (var round = 0; round < 300; round++) {

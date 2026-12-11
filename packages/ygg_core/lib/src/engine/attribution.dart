@@ -135,6 +135,11 @@ FileAttribution attributeFile(
 
   final (baseToHead, headToBase) = _pair(base.defs, head.defs, change.hunks);
 
+  final headBlank = _blankOwners(change.hunks, DiffSide.head, head);
+  final baseBlank = _blankOwners(change.hunks, DiffSide.base, base);
+  int headOwner(int line) => headBlank[line] ?? head.owner(line);
+  int baseOwner(int line) => baseBlank[line] ?? base.owner(line);
+
   // Count changed lines per owner. Owners: head def index, removed base def
   // index, or file scope.
   final headAdd = List<int>.filled(head.defs.length, 0);
@@ -147,14 +152,14 @@ FileAttribution attributeFile(
         case DiffLineKind.context:
           break;
         case DiffLineKind.added:
-          final h = head.owner(line.headLine!);
+          final h = headOwner(line.headLine!);
           if (h < 0) {
             scopeAdd++;
           } else {
             headAdd[h]++;
           }
         case DiffLineKind.removed:
-          final b = base.owner(line.baseLine!);
+          final b = baseOwner(line.baseLine!);
           if (b < 0) {
             scopeDel++;
           } else if (baseToHead[b] >= 0) {
@@ -283,10 +288,10 @@ FileAttribution attributeFile(
 
   String? ownerOf(DiffSide side, int line) {
     if (side == DiffSide.head) {
-      final h = head.owner(line);
+      final h = headOwner(line);
       return h < 0 ? scopeId : headIds[h];
     }
-    final b = base.owner(line);
+    final b = baseOwner(line);
     if (b < 0) return scopeId;
     final h = baseToHead[b];
     return h >= 0 ? headIds[h] : removedIds[b];
@@ -298,6 +303,54 @@ FileAttribution attributeFile(
     ownerOf,
     (side, line) => (side == DiffSide.head ? head : base).inCallable(line),
   );
+}
+
+/// Owners (indices into [index]'s definitions, -1 for file scope) of the
+/// blank changed lines of [side] outside every callable that take the owner
+/// of a neighbour: within a run of consecutive changed lines of [side], the
+/// next non-blank line of the run, else the previous one. Otherwise a
+/// separator line next to an added method would be a change of its class.
+/// Blank lines of an all-blank run keep their own owner and are not listed.
+Map<int, int> _blankOwners(List<Hunk> hunks, DiffSide side, _SideIndex index) {
+  final kind = side == DiffSide.head
+      ? DiffLineKind.added
+      : DiffLineKind.removed;
+  final owners = <int, int>{};
+  // The current run: its (line, blank) entries, by line.
+  final run = <(int, bool)>[];
+  void flush() {
+    int? next;
+    for (var k = run.length - 1; k >= 0; k--) {
+      final (line, blank) = run[k];
+      if (!blank) {
+        next = index.owner(line);
+      } else if (next != null && !index.inCallable(line)) {
+        owners[line] = next;
+      }
+    }
+    int? previous;
+    for (final (line, blank) in run) {
+      if (!blank) {
+        previous = index.owner(line);
+      } else if (previous != null &&
+          !owners.containsKey(line) &&
+          !index.inCallable(line)) {
+        owners[line] = previous;
+      }
+    }
+    run.clear();
+  }
+
+  for (final hunk in hunks) {
+    for (final line in hunk.lines) {
+      if (line.kind != kind) continue;
+      final number = (side == DiffSide.head ? line.headLine : line.baseLine)!;
+      if (run.isNotEmpty && run.last.$1 + 1 != number) flush();
+      run.add((number, line.text.trim().isEmpty));
+    }
+  }
+  flush();
+  return owners;
 }
 
 bool _isModule(SymbolDef def) => def.kind == SymbolKind.module;

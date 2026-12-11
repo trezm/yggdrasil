@@ -190,20 +190,12 @@ BlockDiff buildBlockDiff(ChangeBlock block, FileRows file) {
   final selected = <int>[];
   switch (block.kind) {
     case BlockKind.callable:
-      final head = block.headSpan;
-      if (head != null) {
-        selected
-          ..addAll(file._inSpan(DiffSide.head, head))
-          ..addAll([
-            for (final i in file._owned[block.id] ?? const <int>[])
-              if (rows[i].row.kind == DiffRowKind.removed) i,
-          ])
-          ..sort();
-      } else {
-        // Added rows have no base line, so this is removed and context
-        // rows inside the base span.
-        selected.addAll(file._inSpan(DiffSide.base, block.baseSpan!));
-      }
+      // The span on the block's latest side, plus every row it owns: removed
+      // rows, and blank separator lines next to the span (§1.1).
+      final span = block.headSpan != null
+          ? file._inSpan(DiffSide.head, block.headSpan!)
+          : file._inSpan(DiffSide.base, block.baseSpan!);
+      selected.addAll({...span, ...?file._owned[block.id]}.toList()..sort());
     case BlockKind.container || BlockKind.fileScope:
       final take = <int>{};
       for (final i in file._owned[block.id] ?? const <int>[]) {
