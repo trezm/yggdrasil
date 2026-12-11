@@ -16,7 +16,7 @@ CALL TREES
 │  ├─ ƒ Router::resolve          src/router.rs:88     +9  −2
 │  │  └─ ƒ parse_path            src/router.rs:140    +12        [new]
 │  └─ ƒ Response::not_found      src/response.rs:17   +4  −1
-TESTS
+TESTS & EXAMPLES
 ├─ ƒ tests::resolves_nested      src/router.rs:201    +14        [new]
 │  └─ ƒ Router::resolve          ↗ shown above
 TYPES & DECLARATIONS
@@ -29,7 +29,8 @@ OTHER CHANGES
   reviews the whole change.
 - A function that is reached from several places is expanded once; the other
   places link to it.
-- Test code gets its own section, so production entry points come first.
+- Tests, benchmarks and examples get their own section, so production entry
+  points come first.
 - Edges that rest on a guess rather than on solid evidence are marked `?`.
 
 Languages: Rust, Python, JavaScript, TypeScript, TSX, Go and Dart. Files in
@@ -92,13 +93,29 @@ read and write" (fine-grained tokens).
 
 - The left pane is the forest; the right pane shows the selected node's diff:
   for a function, the whole function with the removed lines interleaved.
-- Click a line number (drag for a range) to comment, exactly on the lines
-  GitHub accepts comments on. Comments are drafts until you submit the review
-  as a comment, an approval or a change request. Existing review threads are
-  shown in place and can be answered.
-- Mark nodes as viewed; the mark is dropped automatically if that node's diff
-  changes when the pull request is updated. Drafts and viewed marks are saved
-  locally and survive restarts.
+  "Called by" and "Calls" chips above the diff jump along the edges.
+- Hover a line and click the **+** in the gutter to comment. Drag from a
+  **+**, or Shift-click a second one, to comment on a range. Ctrl/Cmd+Enter
+  adds the comment, Esc cancels. On a pull request only the lines GitHub
+  accepts comments on offer a **+** (lines inside a diff hunk); a local review
+  accepts comments on every line shown.
+- Comments are drafts until you submit the review as a comment, an approval
+  or a change request. Existing review threads are shown in place and can be
+  answered.
+- A local review has no one to submit to: **Export** turns the drafts into
+  Markdown, copied to the clipboard or saved to a file.
+- Mark nodes as viewed. Viewed marks and drafts are saved locally and survive
+  restarts. After a reload (`r`) a mark is kept only if that node's diff is
+  unchanged; a draft whose line no longer exists is flagged and left out of
+  the review instead of being sent to the wrong place.
+
+| Key | |
+|---|---|
+| `j` / `k` | next / previous node |
+| `↑` `↓` `←` `→` | move in the forest, collapse and expand |
+| `v` | toggle viewed and move on |
+| `/` | filter the forest |
+| `r` | reload |
 
 ## Command line
 
@@ -111,6 +128,15 @@ dart run bin/ygg.dart tree --repo ~/src/project main feature   # local range
 dart run bin/ygg.dart tree --pr owner/repo#123 --edges --stats
 dart run bin/ygg.dart tree --json                              # machine-readable
 ```
+
+For a standalone program, `dart build cli -o <dir>` produces
+`<dir>/bundle/bin/ygg`; ship the whole `bundle/` directory, because the
+tree-sitter library lives next to the executable in `bundle/lib/`.
+
+For pull requests the CLI reads the token the way `gh` does: `GH_TOKEN` or
+`GITHUB_TOKEN` for github.com, `GH_ENTERPRISE_TOKEN` or
+`GITHUB_ENTERPRISE_TOKEN` for a GitHub Enterprise Server host, else `gh auth
+token`.
 
 ## How it works
 
