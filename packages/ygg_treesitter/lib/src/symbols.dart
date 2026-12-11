@@ -423,6 +423,7 @@ String typeName(String text) {
 
 final _identifier = RegExp(r'[\p{L}_$][\p{L}\p{N}_$]*', unicode: true);
 final _whitespace = RegExp(r'\s+');
+final _escape = RegExp(r'\\(.)');
 
 enum _RoleType {
   leading,
@@ -524,7 +525,10 @@ final class _Def {
       final quote = text[0];
       if ((quote == '"' || quote == "'" || quote == '`') &&
           text.endsWith(quote)) {
-        return text.substring(1, text.length - 1);
+        // A string used as a name (`it('can\'t fail')`): unescaped.
+        return text
+            .substring(1, text.length - 1)
+            .replaceAllMapped(_escape, (m) => m.group(1)!);
       }
     }
     return text;

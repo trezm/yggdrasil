@@ -379,7 +379,7 @@ void main() {
         'L19 type Other @19',
         'L21-28 module GET /users @21',
         'L22 function GET /users.beforeEach @22',
-        'L23 function GET /users.returns 200 @23',
+        "L23 function GET /users.can't fail @23",
         r'L24 function GET /users.handles ${kind} @24',
         'L25-27 module GET /users.nested @25',
         'L26 function GET /users.nested.case %s @26',

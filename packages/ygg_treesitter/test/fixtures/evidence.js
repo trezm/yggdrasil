@@ -20,7 +20,7 @@ class Other extends lib.Base {}
 
 describe("GET /users", () => {
   beforeEach(() => {});
-  it("returns 200", async () => {});
+  it('can\'t fail', async () => {});
   it.only(`handles ${kind}`, function () {});
   describe.skip("nested", () => {
     test.each([1, 2])("case %s", (n) => {});
