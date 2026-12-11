@@ -311,6 +311,7 @@ const queries = <String, String>{
 ; Constructors are named after their last identifier: `Foo` for `Foo()`,
 ; `named` for `Foo.named()`.
 (constructor_signature name: (identifier) @definition.name . (formal_parameter_list)) @definition.constructor
+(constant_constructor_signature name: (identifier) @definition.name . (formal_parameter_list)) @definition.constructor
 (factory_constructor_signature (identifier) @definition.name . (formal_parameter_list)) @definition.constructor
 (redirecting_factory_constructor_signature (identifier) @definition.name . (formal_parameter_list)) @definition.constructor
 
@@ -535,6 +536,7 @@ const queries = <String, String>{
 ; Package-level constants and variables.
 (source_file (const_declaration (const_spec name: (identifier) @definition.name) @definition.constant))
 (source_file (var_declaration (var_spec name: (identifier) @definition.name) @definition.variable))
+(source_file (var_declaration (var_spec_list (var_spec name: (identifier) @definition.name) @definition.variable)))
 
 ; Calls: `f()`, `x.f()`, and generic instantiations `f[T]()`, `x.F[T]()`
 ; (which the grammar parses as index or conversion expressions).
@@ -785,8 +787,8 @@ const queries = <String, String>{
   'javascript/symbols.scm': r'''
 ; Definitions and calls of JavaScript. Capture convention: see README.md.
 
-; Leading lines: comments (JSDoc included) above a definition.
-(comment) @leading
+; Leading lines: comments (JSDoc included) and decorators above a definition.
+[(comment) (decorator)] @leading
 
 ; Functions. Functions directly inside a class become methods.
 (function_declaration name: (identifier) @definition.name) @definition.function
@@ -807,6 +809,13 @@ const queries = <String, String>{
 (field_definition
   property: (_) @definition.name
   value: [(arrow_function) (function_expression) (generator_function)]) @definition.function
+
+; Object-literal methods belong to the object: kind method (no scope).
+(object (method_definition name: (_) @definition.name) @definition.method)
+(object
+  (pair
+    key: (_) @definition.name
+    value: [(arrow_function) (function_expression) (generator_function)]) @definition.method)
 
 (class_declaration name: (identifier) @definition.name) @definition.type
 (variable_declarator name: (identifier) @definition.name value: (class)) @definition.type
@@ -1738,8 +1747,8 @@ const queries = <String, String>{
 ; Definitions and calls of TypeScript and TSX. Capture convention: see
 ; README.md.
 
-; Leading lines: comments (JSDoc included) above a definition.
-(comment) @leading
+; Leading lines: comments (JSDoc included) and decorators above a definition.
+[(comment) (decorator)] @leading
 
 ; Functions. Functions directly inside a class or interface become methods.
 (function_declaration name: (identifier) @definition.name) @definition.function
@@ -1764,6 +1773,13 @@ const queries = <String, String>{
 (public_field_definition
   name: (_) @definition.name
   value: [(arrow_function) (function_expression) (generator_function)]) @definition.function
+
+; Object-literal methods belong to the object: kind method (no scope).
+(object (method_definition name: (_) @definition.name) @definition.method)
+(object
+  (pair
+    key: (_) @definition.name
+    value: [(arrow_function) (function_expression) (generator_function)]) @definition.method)
 
 (class_declaration name: (type_identifier) @definition.name) @definition.type
 (abstract_class_declaration name: (type_identifier) @definition.name) @definition.type

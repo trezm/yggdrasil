@@ -17,6 +17,7 @@
 ; Constructors are named after their last identifier: `Foo` for `Foo()`,
 ; `named` for `Foo.named()`.
 (constructor_signature name: (identifier) @definition.name . (formal_parameter_list)) @definition.constructor
+(constant_constructor_signature name: (identifier) @definition.name . (formal_parameter_list)) @definition.constructor
 (factory_constructor_signature (identifier) @definition.name . (formal_parameter_list)) @definition.constructor
 (redirecting_factory_constructor_signature (identifier) @definition.name . (formal_parameter_list)) @definition.constructor
 

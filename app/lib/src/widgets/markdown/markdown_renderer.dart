@@ -186,8 +186,13 @@ final class MarkdownRenderer {
           TextSpan(text: '[image${alt.isEmpty ? '' : ': $alt'}]'),
         ]);
       case 'input':
-        final checked = node.attributes['checked'] != null;
-        return TextSpan(text: checked ? '☑ ' : '☐ ');
+        return WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: _checkbox(node.attributes['checked'] != null),
+          ),
+        );
       default:
         return children.isEmpty
             ? TextSpan(text: node.textContent)
@@ -264,13 +269,10 @@ final class MarkdownRenderer {
     for (final li
         in (list.children ?? const <md.Node>[]).whereType<md.Element>()) {
       final children = [...?li.children];
-      String? marker;
       final checkbox = _takeCheckbox(children);
-      if (checkbox != null) {
-        marker = checkbox ? '☑' : '☐';
-      } else {
-        marker = ordered ? '${number++}.' : '•';
-      }
+      final Widget marker = checkbox != null
+          ? _checkbox(checkbox)
+          : Text(ordered ? '${number++}.' : '\u2022', style: style.body);
       final hasBlocks = children.any(
         (c) => c is md.Element && _blockTags.contains(c.tag),
       );
@@ -279,8 +281,11 @@ final class MarkdownRenderer {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SizedBox(
-              width: ordered ? 22 : 16,
-              child: Text(marker, style: style.body),
+              width: ordered || checkbox != null ? 22 : 16,
+              child: Padding(
+                padding: EdgeInsets.only(top: checkbox != null ? 2 : 0),
+                child: marker,
+              ),
             ),
             Expanded(
               child: hasBlocks
@@ -293,6 +298,13 @@ final class MarkdownRenderer {
     }
     return _column(items);
   }
+
+  Widget _checkbox(bool checked) => Icon(
+    checked ? Icons.check_box : Icons.check_box_outline_blank,
+    size: 15,
+    color: checked ? style.link.color : style.quoteText,
+    semanticLabel: checked ? 'Done' : 'Not done',
+  );
 
   /// Removes a task-list checkbox from the start of an item's content and
   /// returns whether it was checked; null when there is none.

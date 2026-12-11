@@ -11,7 +11,7 @@ import 'sample_builder.dart';
 
 /// All changed files of the sample.
 const List<SampleFileSpec> sampleFiles = [
-  SampleFileSpec('Cargo.toml', _cargo, language: 'toml'),
+  SampleFileSpec('Cargo.toml', _cargo, language: 'toml', hasSymbols: false),
   SampleFileSpec(
     'assets/logo.png',
     '',

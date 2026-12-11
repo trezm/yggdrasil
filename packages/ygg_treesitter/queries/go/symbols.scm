@@ -23,6 +23,7 @@
 ; Package-level constants and variables.
 (source_file (const_declaration (const_spec name: (identifier) @definition.name) @definition.constant))
 (source_file (var_declaration (var_spec name: (identifier) @definition.name) @definition.variable))
+(source_file (var_declaration (var_spec_list (var_spec name: (identifier) @definition.name) @definition.variable)))
 
 ; Calls: `f()`, `x.f()`, and generic instantiations `f[T]()`, `x.F[T]()`
 ; (which the grammar parses as index or conversion expressions).

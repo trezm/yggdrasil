@@ -5,7 +5,7 @@ import '../../theme/code_font.dart';
 import '../../theme/review_colors.dart';
 import '../common/block_labels.dart';
 
-/// A quiet separator for a gap row: "⋯ 120 lines".
+/// A quiet separator for a gap row: "⋯ 120 lines not shown".
 class DiffGapRow extends StatelessWidget {
   const DiffGapRow({super.key, required this.hiddenLines});
 
@@ -15,17 +15,23 @@ class DiffGapRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = ReviewColors.of(context);
     final label = hiddenLines > 0
-        ? '⋯  $hiddenLines line${hiddenLines == 1 ? '' : 's'}'
-        : '⋯';
+        ? '$hiddenLines line${hiddenLines == 1 ? '' : 's'} not shown'
+        : 'Lines not shown';
     return SelectionContainer.disabled(
       child: Container(
         height: kCodeRowHeight + 4,
         color: colors.gapRow,
-        padding: const EdgeInsets.only(left: 16),
+        padding: const EdgeInsets.only(left: 12),
         alignment: Alignment.centerLeft,
-        child: Text(
-          label,
-          style: TextStyle(fontSize: 11.5, color: colors.gapText),
+        child: Row(
+          children: [
+            Icon(Icons.more_horiz, size: 15, color: colors.gapText),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(fontSize: 11.5, color: colors.gapText),
+            ),
+          ],
         ),
       ),
     );
@@ -46,7 +52,7 @@ class DiffCollapsedRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = ReviewColors.of(context);
-    final label = '⋯  $count unchanged lines';
+    final label = '$count unchanged lines';
     return SelectionContainer.disabled(
       child: Material(
         color: colors.gapRow,

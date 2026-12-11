@@ -21,6 +21,7 @@ final symbolCaptureNames = {
   'definition.extent',
   'call.name',
   'call.receiver',
+  'call.receiver.path',
   for (final kind in definitionKinds.keys) 'definition.$kind',
 };
 
@@ -193,8 +194,10 @@ List<SymbolDef> _resolveDefinitions(
         def.qualifierText(source) ??
         (containers.isEmpty ? null : containers.last.qualifierText(source));
 
+    // Leading lines never reach above the enclosing definition's own start.
+    final floor = parent == null ? 0 : parent.startRow + 1;
     var startRow = def.startRow;
-    while (startRow > 0 &&
+    while (startRow > floor &&
         leading.isLeading(startRow - 1) &&
         !_insideOther(defs, chain, def, startRow - 1)) {
       startRow--;

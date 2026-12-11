@@ -213,7 +213,7 @@ final class SampleBuilder {
       FileStatus.removed => ChangeType.removed,
       _ => ChangeType.modified,
     };
-    if (spec.language == null) {
+    if (spec.language == null || !spec.hasSymbols) {
       final rows = <DiffRow>[];
       for (final (s, e) in file.hunkRanges) {
         if (rows.isNotEmpty) {
@@ -242,6 +242,7 @@ final class SampleBuilder {
           deletions: file.entries
               .where((e) => e.kind == DiffLineKind.removed)
               .length,
+          language: spec.language,
         ),
         rows,
       );

@@ -11,6 +11,7 @@ final class SampleFileSpec {
     this.language,
     this.status = FileStatus.modified,
     this.isBinary = false,
+    this.hasSymbols = true,
   });
 
   final String path;
@@ -18,6 +19,10 @@ final class SampleFileSpec {
   final String? language;
   final FileStatus status;
   final bool isBinary;
+
+  /// False for files the analyzer cannot break into definitions (they become
+  /// one `file` block) even though they can be highlighted.
+  final bool hasSymbols;
 }
 
 /// A definition (callable or container) located by a text [anchor] on its

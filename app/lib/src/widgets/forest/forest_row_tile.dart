@@ -102,14 +102,17 @@ class ForestNodeTile extends StatelessWidget {
                   Expanded(child: _name(context, nameColor, kind)),
                   ..._trailing(context, colors),
                   SizedBox(
-                    width: 26,
-                    child: Checkbox(
-                      value: viewed,
-                      onChanged: (v) => onViewedChanged(v ?? false),
-                      semanticLabel: 'Viewed ${block.qualifiedName}',
-                      visualDensity: const VisualDensity(
-                        horizontal: VisualDensity.minimumDensity,
-                        vertical: VisualDensity.minimumDensity,
+                    width: 24,
+                    child: Transform.scale(
+                      scale: 0.75,
+                      child: Checkbox(
+                        value: viewed,
+                        onChanged: (v) => onViewedChanged(v ?? false),
+                        semanticLabel: 'Viewed ${block.qualifiedName}',
+                        visualDensity: const VisualDensity(
+                          horizontal: VisualDensity.minimumDensity,
+                          vertical: VisualDensity.minimumDensity,
+                        ),
                       ),
                     ),
                   ),
@@ -139,34 +142,27 @@ class ForestNodeTile extends StatelessWidget {
         : block.kind == BlockKind.file
         ? _directory(block.path)
         : '';
-    return Row(
-      children: [
-        Flexible(
-          child: Text.rich(
+    // One paragraph so that the dimmed location is truncated before the name.
+    return Tooltip(
+      message: '${block.qualifiedName}\n${block.path}',
+      waitDuration: const Duration(milliseconds: 900),
+      child: Text.rich(
+        TextSpan(
+          children: [
             qualifiedNameSpan(context, block, style: style),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            softWrap: false,
-          ),
-        ),
-        if (location.isNotEmpty) ...[
-          const SizedBox(width: 6),
-          Flexible(
-            flex: 0,
-            child: Tooltip(
-              message: block.path,
-              child: Text(
-                location,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+            if (location.isNotEmpty)
+              TextSpan(
+                text: '  $location',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: colors.dimmedText,
                 ),
               ),
-            ),
-          ),
-        ],
-      ],
+          ],
+        ),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        softWrap: false,
+      ),
     );
   }
 
@@ -192,14 +188,18 @@ class ForestNodeTile extends StatelessWidget {
           ),
         ),
       if (kind == TreeNodeKind.repeat)
-        Tooltip(
-          message: 'Shown above; select to jump to it',
-          child: Text(' ↗ shown above', style: small),
+        _Marker(
+          icon: Icons.north_east,
+          label: 'shown above',
+          tooltip: 'Already shown above; select to go to it',
+          style: small,
         ),
       if (kind == TreeNodeKind.cycle)
-        Tooltip(
-          message: 'Recursive call: this block is one of its own callers',
-          child: Text(' ↺ recursive', style: small),
+        _Marker(
+          icon: Icons.replay,
+          label: 'recursive',
+          tooltip: 'Recursive call: this block is one of its own callers',
+          style: small,
         ),
       if (draftCount > 0)
         _Badge(
@@ -222,6 +222,36 @@ class ForestNodeTile extends StatelessWidget {
       const SizedBox(width: 2),
     ];
   }
+}
+
+class _Marker extends StatelessWidget {
+  const _Marker({
+    required this.icon,
+    required this.label,
+    required this.tooltip,
+    required this.style,
+  });
+
+  final IconData icon;
+  final String label;
+  final String tooltip;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: tooltip,
+    child: Padding(
+      padding: const EdgeInsets.only(left: 6),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 12, color: style?.color),
+          const SizedBox(width: 3),
+          Text(label, style: style),
+        ],
+      ),
+    ),
+  );
 }
 
 class _Badge extends StatelessWidget {
@@ -250,7 +280,12 @@ class _Badge extends StatelessWidget {
           children: [
             Icon(icon, size: 13, color: color),
             const SizedBox(width: 2),
-            Text('$count', style: TextStyle(fontSize: 11, color: color)),
+            Text(
+              '$count',
+              style: Theme.of(
+                context,
+              ).textTheme.labelSmall?.copyWith(color: color),
+            ),
           ],
         ),
       ),

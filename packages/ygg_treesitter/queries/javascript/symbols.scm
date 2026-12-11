@@ -1,7 +1,7 @@
 ; Definitions and calls of JavaScript. Capture convention: see README.md.
 
-; Leading lines: comments (JSDoc included) above a definition.
-(comment) @leading
+; Leading lines: comments (JSDoc included) and decorators above a definition.
+[(comment) (decorator)] @leading
 
 ; Functions. Functions directly inside a class become methods.
 (function_declaration name: (identifier) @definition.name) @definition.function
@@ -22,6 +22,13 @@
 (field_definition
   property: (_) @definition.name
   value: [(arrow_function) (function_expression) (generator_function)]) @definition.function
+
+; Object-literal methods belong to the object: kind method (no scope).
+(object (method_definition name: (_) @definition.name) @definition.method)
+(object
+  (pair
+    key: (_) @definition.name
+    value: [(arrow_function) (function_expression) (generator_function)]) @definition.method)
 
 (class_declaration name: (identifier) @definition.name) @definition.type
 (variable_declarator name: (identifier) @definition.name value: (class)) @definition.type

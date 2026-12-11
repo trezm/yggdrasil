@@ -281,8 +281,9 @@ class _ForestHeader extends StatelessWidget {
               value: total == 0 ? 0 : viewed / total,
               minHeight: 3,
               color: colors.addedAccent,
-              semanticsLabel: 'Review progress',
-              semanticsValue: '$viewed of $total viewed',
+              semanticsLabel: 'Review progress: $viewed of $total viewed',
+              semanticsValue:
+                  '${total == 0 ? 0 : (viewed * 100 / total).round()}',
             ),
           ),
         ],

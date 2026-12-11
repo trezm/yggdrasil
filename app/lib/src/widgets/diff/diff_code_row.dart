@@ -121,7 +121,7 @@ class DiffCodeRow extends StatelessWidget {
     );
 
     Widget gutter = ColoredBox(
-      color: gutterColor ?? Colors.transparent,
+      color: selected ? Colors.transparent : gutterColor ?? Colors.transparent,
       child: Row(
         children: [
           number(row.baseLine),
@@ -134,7 +134,9 @@ class DiffCodeRow extends StatelessWidget {
                     actions: actions!,
                     hoveredRow: hoveredRow,
                     index: index,
-                    line: row.line!,
+                    line: row.kind == DiffRowKind.removed
+                        ? '${row.line} (old)'
+                        : '${row.line}',
                   ),
           ),
         ],
@@ -155,16 +157,26 @@ class DiffCodeRow extends StatelessWidget {
           builder: (context, hovered, child) => DecoratedBox(
             position: DecorationPosition.foreground,
             decoration: BoxDecoration(
-              color: selected
-                  ? colors.selectedRow.withValues(alpha: 0.55)
-                  : hovered == index
-                  ? colors.hoverRow
+              color: hovered == index && !selected ? colors.hoverRow : null,
+              border: selected
+                  ? Border(
+                      left: BorderSide(
+                        color: Theme.of(context).colorScheme.primary,
+                        width: 3,
+                      ),
+                    )
                   : null,
             ),
             child: child,
           ),
           child: ColoredBox(
-            color: rowColor ?? Colors.transparent,
+            // The comment range is painted under the text so it stays legible.
+            color: selected
+                ? Color.alphaBlend(
+                    colors.selectedRow.withValues(alpha: 0.85),
+                    rowColor ?? Colors.transparent,
+                  )
+                : rowColor ?? Colors.transparent,
             child: Row(
               children: [
                 SelectionContainer.disabled(
@@ -239,7 +251,9 @@ class _AddCommentButton extends StatelessWidget {
   final RowCommentActions actions;
   final ValueListenable<int?> hoveredRow;
   final int index;
-  final int line;
+
+  /// The line as shown to the user, e.g. `42` or `17 (old)`.
+  final String line;
 
   @override
   Widget build(BuildContext context) {

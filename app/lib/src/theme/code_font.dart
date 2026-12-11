@@ -32,5 +32,10 @@ TextStyle codeTextStyle({Color? color, double fontSize = kCodeFontSize}) =>
       fontSize: fontSize,
       height: 1.35,
       color: color,
-      fontFeatures: const [FontFeature.tabularFigures()],
+      // Reviewers must see the literal characters: no `->` → arrow ligatures.
+      fontFeatures: const [
+        FontFeature.tabularFigures(),
+        FontFeature.disable('calt'),
+        FontFeature.disable('liga'),
+      ],
     );

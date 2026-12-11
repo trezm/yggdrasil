@@ -63,7 +63,8 @@ class BlockHeader extends StatelessWidget {
               ),
               const SizedBox(width: 10),
               _Pill(
-                label: '${changeTypeLabel(block.changeType)} ${blockKindNoun(block)}',
+                label:
+                    '${changeTypeLabel(block.changeType)} ${blockKindNoun(block)}',
                 color: accent,
               ),
               const Spacer(),
@@ -77,6 +78,11 @@ class BlockHeader extends StatelessWidget {
                 label: const Text('Viewed'),
                 selected: viewed,
                 showCheckmark: true,
+                visualDensity: const VisualDensity(
+                  horizontal: -2,
+                  vertical: -4,
+                ),
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 tooltip: viewed ? 'Mark as not viewed' : 'Mark as viewed',
                 onSelected: onViewedChanged,
               ),
@@ -93,7 +99,9 @@ class BlockHeader extends StatelessWidget {
                   location,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colors.dimmedText,
-                    decoration: onTapLocation == null ? null : TextDecoration.underline,
+                    decoration: onTapLocation == null
+                        ? null
+                        : TextDecoration.underline,
                     decorationColor: colors.dimmedText.withValues(alpha: 0.5),
                   ),
                 ),
@@ -171,7 +179,9 @@ class _EdgeRow extends StatelessWidget {
             padding: const EdgeInsets.only(top: 4),
             child: Text(
               label,
-              style: theme.textTheme.bodySmall?.copyWith(color: colors.dimmedText),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.dimmedText,
+              ),
             ),
           ),
         ),
@@ -185,7 +195,9 @@ class _EdgeRow extends StatelessWidget {
                   _EdgeChip(
                     target: target,
                     ambiguous: e.confidence == EdgeConfidence.ambiguous,
-                    onPressed: onOpenBlock == null ? null : () => onOpenBlock!(target.id),
+                    onPressed: onOpenBlock == null
+                        ? null
+                        : () => onOpenBlock!(target.id),
                   ),
             ],
           ),
@@ -219,7 +231,9 @@ class _EdgeChip extends StatelessWidget {
               context,
               target,
               style: theme.textTheme.bodySmall?.copyWith(
-                color: ambiguous ? colors.dimmedText : theme.colorScheme.onSurface,
+                color: ambiguous
+                    ? colors.dimmedText
+                    : theme.colorScheme.onSurface,
                 fontStyle: ambiguous ? FontStyle.italic : null,
               ),
             ),
@@ -228,9 +242,15 @@ class _EdgeChip extends StatelessWidget {
         ),
       ),
       side: ambiguous
-          ? BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.6))
+          ? BorderSide(
+              color: theme.colorScheme.outlineVariant.withValues(alpha: 0.6),
+            )
           : null,
       onPressed: onPressed,
+      visualDensity: const VisualDensity(horizontal: -4, vertical: -4),
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      labelPadding: const EdgeInsets.only(left: 2, right: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 4),
     );
     return Tooltip(
       message: ambiguous

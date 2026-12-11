@@ -57,6 +57,10 @@ abstract final class YggTheme {
       extensions: [review],
     );
     final text = base.textTheme;
+    final label = text.labelLarge!.copyWith(
+      fontSize: 13,
+      fontWeight: FontWeight.w500,
+    );
     return base.copyWith(
       scaffoldBackgroundColor: scheme.surface,
       textTheme: text.copyWith(
@@ -77,7 +81,10 @@ abstract final class YggTheme {
       ),
       tooltipTheme: TooltipThemeData(
         waitDuration: const Duration(milliseconds: 500),
-        textStyle: TextStyle(fontSize: 12, color: scheme.onInverseSurface),
+        textStyle: text.bodySmall?.copyWith(
+          fontSize: 12,
+          color: scheme.onInverseSurface,
+        ),
         decoration: BoxDecoration(
           color: scheme.inverseSurface,
           borderRadius: BorderRadius.circular(4),
@@ -104,13 +111,14 @@ abstract final class YggTheme {
       chipTheme: ChipThemeData(
         padding: const EdgeInsets.symmetric(horizontal: 2),
         labelPadding: const EdgeInsets.symmetric(horizontal: 6),
-        labelStyle: TextStyle(fontSize: 12, color: scheme.onSurface),
+        labelStyle: text.labelMedium?.copyWith(color: scheme.onSurface),
         side: BorderSide(color: scheme.outlineVariant),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
       ),
-      checkboxTheme: const CheckboxThemeData(
+      checkboxTheme: CheckboxThemeData(
         materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
         splashRadius: 12,
+        side: BorderSide(color: scheme.outline, width: 1.25),
       ),
       iconButtonTheme: IconButtonThemeData(
         style: IconButton.styleFrom(
@@ -121,20 +129,20 @@ abstract final class YggTheme {
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           visualDensity: VisualDensity.compact,
-          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+          textStyle: label,
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           visualDensity: VisualDensity.compact,
-          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+          textStyle: label,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           visualDensity: VisualDensity.compact,
-          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+          textStyle: label,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
         ),
       ),

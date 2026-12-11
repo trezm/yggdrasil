@@ -56,21 +56,39 @@ class BlockKindIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = ReviewColors.of(context);
-    final icon = switch (block.kind) {
-      BlockKind.callable => Icons.functions,
-      BlockKind.container => Icons.data_object,
-      BlockKind.fileScope => Icons.segment,
-      BlockKind.file => Icons.insert_drive_file_outlined,
-    };
+    final color = changeTypeColor(colors, block.changeType);
     final label =
         '${changeTypeLabel(block.changeType)} ${blockKindNoun(block)}';
+    final Widget glyph = switch (block.kind) {
+      // The conventional function glyph reads better than any icon font one.
+      BlockKind.callable => Text(
+        '\u0192',
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontSize: size * 1.1,
+          height: 1,
+          fontStyle: FontStyle.italic,
+          fontWeight: FontWeight.w700,
+          color: color,
+        ),
+      ),
+      BlockKind.container => Icon(Icons.data_object, size: size, color: color),
+      BlockKind.fileScope => Icon(Icons.segment, size: size, color: color),
+      BlockKind.file => Icon(
+        Icons.insert_drive_file_outlined,
+        size: size,
+        color: color,
+      ),
+    };
     return Tooltip(
       message: label,
-      child: Icon(
-        icon,
-        size: size,
-        color: changeTypeColor(colors, block.changeType),
-        semanticLabel: label,
+      child: Semantics(
+        label: label,
+        excludeSemantics: true,
+        child: SizedBox.square(
+          dimension: size,
+          child: Center(child: glyph),
+        ),
       ),
     );
   }
