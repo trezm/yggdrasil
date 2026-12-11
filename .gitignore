@@ -1,0 +1,15 @@
+# Dart / Flutter
+.dart_tool/
+.packages
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+*.iml
+.idea/
+.vscode/
+
+# Fetched tree-sitter sources (see packages/ygg_treesitter/tool/fetch_grammars.dart)
+packages/ygg_treesitter/third_party/
+
+# OS
+.DS_Store

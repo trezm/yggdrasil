@@ -1,0 +1,175 @@
+/// Output of syntax analysis for ONE version of ONE file, and the interface
+/// the tree-sitter package implements.
+library;
+
+import 'diff.dart';
+
+enum SymbolKind {
+  function,
+  method,
+  constructor,
+
+  /// class / struct / enum / union / record / object.
+  type,
+
+  /// interface / trait / protocol / abstract contract.
+  interface,
+
+  /// A block that attaches members to a type defined elsewhere:
+  /// Rust `impl`, Swift/Dart/Kotlin `extension`.
+  impl,
+
+  /// module / namespace / package block.
+  module,
+  constant,
+  variable,
+  field,
+  typeAlias,
+  macro,
+  other;
+
+  /// Definitions that contain executable code and can be the target of a call.
+  bool get isCallable =>
+      this == function ||
+      this == method ||
+      this == constructor ||
+      this == macro;
+
+  /// Definitions that group other definitions and contribute to their scope.
+  bool get isContainer =>
+      this == type || this == interface || this == impl || this == module;
+}
+
+/// A named definition found in a file.
+final class SymbolDef {
+  const SymbolDef({
+    required this.name,
+    required this.kind,
+    required this.span,
+    required this.nameLine,
+    this.scope = const [],
+    this.qualifier,
+    String? qualifiedName,
+  }) : _qualifiedName = qualifiedName;
+
+  /// Simple name, e.g. `handle_request`. This is what calls are matched on.
+  final String name;
+
+  final SymbolKind kind;
+
+  /// Names of the enclosing containers, outermost first. For languages where
+  /// methods are declared outside their type (Go receivers, Rust `impl`), this
+  /// is the type the method belongs to, so `impl Foo { fn bar() }` and
+  /// `func (f *Foo) Bar()` both yield `scope == ['Foo']`.
+  final List<String> scope;
+
+  /// Extra discriminator that is not part of the scope chain, e.g. the trait
+  /// name in Rust `impl Display for Foo` (`'Display'`). Used to tell apart
+  /// definitions that would otherwise share a qualified name.
+  final String? qualifier;
+
+  /// Full extent of the definition, INCLUDING the contiguous doc comments,
+  /// attributes, annotations and decorators directly above it.
+  final LineSpan span;
+
+  /// Line of the name identifier (the "declaration line").
+  final int nameLine;
+
+  final String? _qualifiedName;
+
+  /// Human-readable qualified name in the language's own notation, e.g.
+  /// `Server::handle_request` (Rust) or `Server.handleRequest` (TypeScript).
+  /// Defaults to `scope + name` joined with `.`.
+  String get qualifiedName => _qualifiedName ?? [...scope, name].join('.');
+
+  @override
+  String toString() => '${kind.name} $qualifiedName $span';
+}
+
+/// A call (or call-like reference such as a macro invocation or `new Foo()`)
+/// found in a file.
+final class CallRef {
+  const CallRef({
+    required this.name,
+    required this.line,
+    required this.column,
+    required this.endColumn,
+    this.receiver,
+  });
+
+  /// Simple name of the callee: `bar` for `foo.bar()`, `Foo::bar()`, `bar()`.
+  final String name;
+
+  /// Source text of the receiver / qualifier the callee is accessed through,
+  /// with whitespace removed: `self`, `this.client`, `Foo`, `crate::util`.
+  /// Null for a bare call such as `bar()`.
+  final String? receiver;
+
+  /// 1-based line of the callee NAME token.
+  final int line;
+
+  /// 0-based UTF-16 column range `[column, endColumn)` of the callee NAME
+  /// token within its line.
+  final int column;
+  final int endColumn;
+
+  @override
+  String toString() =>
+      '${receiver == null ? '' : '$receiver → '}$name @$line:$column';
+}
+
+/// Everything the analyzer extracted from one version of one file.
+final class FileSymbols {
+  const FileSymbols({
+    required this.language,
+    required this.defs,
+    required this.calls,
+    this.hasErrors = false,
+  });
+
+  /// Language id: `rust`, `python`, `javascript`, `typescript`, `tsx`, `go`,
+  /// `dart`, ...
+  final String language;
+
+  /// In source order (by `span.start`, outer before inner).
+  final List<SymbolDef> defs;
+
+  /// In source order.
+  final List<CallRef> calls;
+
+  /// True when the syntax tree contains ERROR / MISSING nodes. Results are
+  /// still usable, just possibly incomplete.
+  final bool hasErrors;
+}
+
+/// One highlighted token on one line.
+final class HighlightToken {
+  const HighlightToken(this.start, this.end, this.scope);
+
+  /// UTF-16 column range `[start, end)` within the line.
+  final int start;
+  final int end;
+
+  /// A tree-sitter highlight capture name without the leading `@`:
+  /// `keyword`, `function`, `function.method`, `string`, `comment`, `type`,
+  /// `variable.parameter`, ... Consumers match on the dotted prefix.
+  final String scope;
+}
+
+/// Highlight tokens of a file: index `line - 1` → tokens on that line, sorted
+/// by [HighlightToken.start] and non-overlapping. Multi-line tokens are split.
+typedef FileHighlights = List<List<HighlightToken>>;
+
+/// Syntax analysis. Implemented with tree-sitter by `package:ygg_treesitter`.
+abstract interface class SyntaxAnalyzer {
+  /// The language id for [path] (decided from its file name), or null when the
+  /// file type is not supported.
+  String? languageOf(String path);
+
+  /// Definitions and calls of [source]. Null when the language of [path] is
+  /// not supported. Must not throw on malformed source.
+  Future<FileSymbols?> symbols(String path, String source);
+
+  /// Syntax highlighting of [source]. Null when not supported for [path].
+  Future<FileHighlights?> highlights(String path, String source);
+}
