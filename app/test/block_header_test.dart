@@ -1,0 +1,86 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:yggdrasil/src/sample/sample_analysis.dart';
+import 'package:yggdrasil/src/widgets/diff/block_header.dart';
+
+import 'support/harness.dart';
+
+void main() {
+  final sample = buildSampleReview();
+
+  Future<(List<String>, List<bool>, List<int>)> pump(
+    WidgetTester tester,
+    String id,
+  ) async {
+    useDesktopWindow(tester);
+    final opened = <String>[];
+    final viewed = <bool>[];
+    final located = <int>[];
+    await tester.pumpWidget(
+      harness(
+        BlockHeader(
+          block: sample.block(id),
+          graph: sample.graph,
+          onOpenBlock: opened.add,
+          onViewedChanged: viewed.add,
+          onTapLocation: () => located.add(1),
+        ),
+      ),
+    );
+    return (opened, viewed, located);
+  }
+
+  testWidgets('shows kind, name, location and callers / callees', (
+    tester,
+  ) async {
+    final (opened, viewed, located) = await pump(
+      tester,
+      'src/server.rs#Server::route',
+    );
+    expect(find.text('Modified method'), findsOneWidget);
+    expect(find.byType(SelectableText), findsOneWidget);
+    expect(find.text('src/server.rs:81'), findsOneWidget);
+    expect(find.text('Called by'), findsOneWidget);
+    expect(find.text('Calls'), findsOneWidget);
+
+    Finder chip(String name) => find.ancestor(
+      of: find.textContaining(name, findRichText: true),
+      matching: find.byType(ActionChip),
+    );
+    await tester.tap(chip('handle_request'));
+    await tester.tap(chip('authorize'));
+    expect(opened, [
+      'src/server.rs#Server::handle_request',
+      'src/auth.rs#authorize',
+    ]);
+
+    final ambiguous = find.byTooltip(
+      'StaticFiles::handle — name-only match, may be a different definition',
+    );
+    expect(ambiguous, findsOneWidget);
+
+    await tester.tap(find.text('Viewed'));
+    await tester.tap(find.text('src/server.rs:81'));
+    expect(viewed, [true]);
+    expect(located, [1]);
+  });
+
+  testWidgets('hides empty edge rows', (tester) async {
+    await pump(tester, 'src/main.rs#main');
+    expect(find.text('Called by'), findsNothing);
+    expect(find.text('Calls'), findsOneWidget);
+    await pump(tester, 'Cargo.toml');
+    expect(find.text('Called by'), findsNothing);
+    expect(find.text('Calls'), findsNothing);
+    expect(find.text('Modified file'), findsOneWidget);
+  });
+
+  testWidgets('removed blocks are labelled and located on the base side', (
+    tester,
+  ) async {
+    await pump(tester, 'src/server.rs#legacy_dispatch');
+    expect(find.text('Removed function'), findsOneWidget);
+    final line = sample.block('src/server.rs#legacy_dispatch').baseSpan!.start;
+    expect(find.text('src/server.rs:$line'), findsOneWidget);
+  });
+}

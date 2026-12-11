@@ -23,7 +23,8 @@ final class ForestRow {
       parentKey = null,
       depth = 0,
       hasChildren = false,
-      expanded = false;
+      expanded = false,
+      isMatch = true;
 
   const ForestRow.node(
     this.section, {
@@ -33,6 +34,7 @@ final class ForestRow {
     required this.depth,
     required this.hasChildren,
     required this.expanded,
+    this.isMatch = true,
   }) : count = 0;
 
   final ForestSection section;
@@ -57,6 +59,9 @@ final class ForestRow {
 
   /// For headers: the number of distinct blocks shown in the section.
   final int count;
+
+  /// False for rows shown only because a descendant matches the filter.
+  final bool isMatch;
 
   bool get isHeader => node == null;
   String? get blockId => node?.blockId;
@@ -377,7 +382,8 @@ class ForestController extends ChangeNotifier {
         children,
       );
     }
-    if (!childMatched && !_matches(node.blockId, query)) return false;
+    final matches = _matches(node.blockId, query);
+    if (!childMatched && !matches) return false;
     out.insert(
       at,
       ForestRow.node(
@@ -388,6 +394,7 @@ class ForestController extends ChangeNotifier {
         depth: depth,
         hasChildren: hasChildren,
         expanded: childMatched,
+        isMatch: matches,
       ),
     );
     out.addAll(children);

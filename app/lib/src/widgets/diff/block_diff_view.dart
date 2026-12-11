@@ -90,6 +90,11 @@ class _BlockDiffViewState extends State<BlockDiffView> {
   final ScrollController _vertical = ScrollController();
   final ScrollController _horizontal = ScrollController();
   final ValueNotifier<double> _hOffset = ValueNotifier(0);
+
+  /// Used instead of [_hOffset] while everything fits, so a stale offset
+  /// from a narrower window cannot leave the code shifted.
+  static const _noOffset = AlwaysStoppedAnimation<double>(0);
+  bool _scrollsHorizontally = false;
   final ValueNotifier<int?> _hovered = ValueNotifier(null);
   final TextEditingController _composerText = TextEditingController();
   final TextEditingController _editText = TextEditingController();
@@ -124,15 +129,9 @@ class _BlockDiffViewState extends State<BlockDiffView> {
       if (_vertical.hasClients) _vertical.jumpTo(0);
       if (_horizontal.hasClients) _horizontal.jumpTo(0);
     }
-    if (old.block != widget.block ||
-        old.diff != widget.diff ||
-        old.graph != widget.graph ||
-        old.outgoing != widget.outgoing ||
-        old.drafts != widget.drafts ||
-        old.comments != widget.comments ||
-        old.allowCommentsOutsideHunks != widget.allowCommentsOutsideHunks) {
-      _model = _buildModel();
-    }
+    // Always rebuilt (linear in the rows): callers may mutate their comment
+    // lists in place, so identity checks could miss changes.
+    _model = _buildModel();
   }
 
   @override
@@ -256,6 +255,7 @@ class _BlockDiffViewState extends State<BlockDiffView> {
       builder: (context, constraints) {
         final codeViewport = constraints.maxWidth - metrics.width;
         final scrollsHorizontally = contentWidth > codeViewport;
+        _scrollsHorizontally = scrollsHorizontally;
         return Column(
           children: [
             Expanded(
@@ -275,7 +275,7 @@ class _BlockDiffViewState extends State<BlockDiffView> {
               ),
             ),
             if (scrollsHorizontally)
-              _HorizontalBar(
+              HorizontalCodeScrollbar(
                 controller: _horizontal,
                 leading: metrics.width,
                 contentWidth: contentWidth,
@@ -324,7 +324,7 @@ class _BlockDiffViewState extends State<BlockDiffView> {
         if (r.kind == DiffRowKind.gap) {
           return DiffGapRow(hiddenLines: r.hiddenLines);
         }
-        return _RowSlot(
+        return RowSlot(
           index: row,
           registry: _rowContexts,
           child: _codeRow(row, r, metrics, rangeRows),
@@ -366,7 +366,7 @@ class _BlockDiffViewState extends State<BlockDiffView> {
       index: index,
       code: span,
       metrics: metrics,
-      horizontal: _hOffset,
+      horizontal: _scrollsHorizontally ? _hOffset : _noOffset,
       hoveredRow: _hovered,
       selected: rangeRows.contains(index),
       notCommentableReason: commentingEnabled ? kNotCommentableMessage : null,
@@ -445,84 +445,4 @@ class _BlockDiffViewState extends State<BlockDiffView> {
         ? 'Commenting on line ${anchor.line}${anchor.side == DiffSide.base ? ' (old)' : ''}'
         : 'Commenting on ${rangeLabel(anchor)!.toLowerCase()}';
   }
-}
-
-/// Registers its context under [index] while mounted, so a drag can find the
-/// row under the pointer.
-class _RowSlot extends StatefulWidget {
-  const _RowSlot({
-    required this.index,
-    required this.registry,
-    required this.child,
-  });
-
-  final int index;
-  final Map<int, BuildContext> registry;
-  final Widget child;
-
-  @override
-  State<_RowSlot> createState() => _RowSlotState();
-}
-
-class _RowSlotState extends State<_RowSlot> {
-  @override
-  void initState() {
-    super.initState();
-    widget.registry[widget.index] = context;
-  }
-
-  @override
-  void didUpdateWidget(_RowSlot old) {
-    super.didUpdateWidget(old);
-    if (old.index != widget.index &&
-        identical(old.registry[old.index], context)) {
-      old.registry.remove(old.index);
-    }
-    widget.registry[widget.index] = context;
-  }
-
-  @override
-  void dispose() {
-    if (identical(widget.registry[widget.index], context)) {
-      widget.registry.remove(widget.index);
-    }
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => widget.child;
-}
-
-/// The horizontal scrollbar of the code area, offset past the gutter.
-class _HorizontalBar extends StatelessWidget {
-  const _HorizontalBar({
-    required this.controller,
-    required this.leading,
-    required this.contentWidth,
-  });
-
-  final ScrollController controller;
-  final double leading;
-  final double contentWidth;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    height: 12,
-    child: Row(
-      children: [
-        SizedBox(width: leading),
-        Expanded(
-          child: Scrollbar(
-            controller: controller,
-            thumbVisibility: true,
-            child: SingleChildScrollView(
-              controller: controller,
-              scrollDirection: Axis.horizontal,
-              child: SizedBox(width: contentWidth, height: 12),
-            ),
-          ),
-        ),
-      ],
-    ),
-  );
 }

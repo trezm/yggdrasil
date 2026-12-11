@@ -286,7 +286,7 @@ const _darkSyntax = <String, TextStyle>{
   'string': TextStyle(color: Color(0xFFA5D6FF)),
   'string.escape': TextStyle(color: Color(0xFF7EE787)),
   'escape': TextStyle(color: Color(0xFF7EE787)),
-  'comment': TextStyle(color: Color(0xFF8B949E), fontStyle: FontStyle.italic),
+  'comment': TextStyle(color: Color(0xFF9BA5AF), fontStyle: FontStyle.italic),
   'number': TextStyle(color: Color(0xFF79C0FF)),
   'constant': TextStyle(color: Color(0xFF79C0FF)),
   'constant.builtin': TextStyle(color: Color(0xFF79C0FF)),

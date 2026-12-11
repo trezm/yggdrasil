@@ -74,7 +74,7 @@ class ForestNodeTile extends StatelessWidget {
     final colors = ReviewColors.of(context);
     final kind = row.node!.kind;
     final secondary = kind != TreeNodeKind.block;
-    final dim = viewed || secondary || _ambiguous;
+    final dim = viewed || secondary || _ambiguous || !row.isMatch;
     final nameColor = dim ? colors.dimmedText : theme.colorScheme.onSurface;
     return Material(
       color: selected ? colors.selectedRow : Colors.transparent,

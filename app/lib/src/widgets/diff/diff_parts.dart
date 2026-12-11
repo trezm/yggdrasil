@@ -151,3 +151,85 @@ class CallSiteLink extends StatelessWidget {
     ),
   );
 }
+
+/// Registers its context under [index] while mounted, so a drag can find the
+/// row under the pointer.
+class RowSlot extends StatefulWidget {
+  const RowSlot({
+    super.key,
+    required this.index,
+    required this.registry,
+    required this.child,
+  });
+
+  final int index;
+  final Map<int, BuildContext> registry;
+  final Widget child;
+
+  @override
+  State<RowSlot> createState() => _RowSlotState();
+}
+
+class _RowSlotState extends State<RowSlot> {
+  @override
+  void initState() {
+    super.initState();
+    widget.registry[widget.index] = context;
+  }
+
+  @override
+  void didUpdateWidget(RowSlot old) {
+    super.didUpdateWidget(old);
+    if (old.index != widget.index &&
+        identical(old.registry[old.index], context)) {
+      old.registry.remove(old.index);
+    }
+    widget.registry[widget.index] = context;
+  }
+
+  @override
+  void dispose() {
+    if (identical(widget.registry[widget.index], context)) {
+      widget.registry.remove(widget.index);
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+/// The horizontal scrollbar of the code area, offset past the gutter.
+class HorizontalCodeScrollbar extends StatelessWidget {
+  const HorizontalCodeScrollbar({
+    super.key,
+    required this.controller,
+    required this.leading,
+    required this.contentWidth,
+  });
+
+  final ScrollController controller;
+  final double leading;
+  final double contentWidth;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 12,
+    child: Row(
+      children: [
+        SizedBox(width: leading),
+        Expanded(
+          child: Scrollbar(
+            controller: controller,
+            thumbVisibility: true,
+            child: SingleChildScrollView(
+              controller: controller,
+              scrollDirection: Axis.horizontal,
+              child: SizedBox(width: contentWidth, height: 12),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}

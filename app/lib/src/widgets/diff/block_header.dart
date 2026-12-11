@@ -75,7 +75,7 @@ class BlockHeader extends StatelessWidget {
               ),
               const SizedBox(width: 12),
               FilterChip(
-                label: const Text('Viewed'),
+                label: Text('Viewed', style: theme.textTheme.labelMedium),
                 selected: viewed,
                 showCheckmark: true,
                 visualDensity: const VisualDensity(

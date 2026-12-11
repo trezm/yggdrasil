@@ -209,9 +209,22 @@ final class MarkdownRenderer {
     }
     return TextSpan(
       style: style.link,
-      recognizer: recognizer,
-      mouseCursor: recognizer == null ? null : SystemMouseCursors.click,
-      children: children,
+      children: [for (final c in children) _withRecognizer(c, recognizer)],
+    );
+  }
+
+  /// A recognizer only applies to a span's own text, so it is copied onto
+  /// every leaf of a link's content.
+  InlineSpan _withRecognizer(InlineSpan span, GestureRecognizer? recognizer) {
+    if (recognizer == null || span is! TextSpan) return span;
+    return TextSpan(
+      text: span.text,
+      style: span.style,
+      recognizer: span.text == null ? null : recognizer,
+      mouseCursor: SystemMouseCursors.click,
+      children: span.children
+          ?.map((c) => _withRecognizer(c, recognizer))
+          .toList(),
     );
   }
 
