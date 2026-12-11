@@ -194,6 +194,13 @@ void main() {
     expect(session.drafts, hasLength(1));
   });
 
+  testWidgets('a local range titled with its range shows it once', (
+    tester,
+  ) async {
+    await open(tester, _local, analysis: version1(title: 'main ← feature'));
+    expect(find.text('main ← feature'), findsOneWidget);
+  });
+
   testWidgets('orphaned drafts are listed and can be deleted', (tester) async {
     await open(tester, _pr, backend: FakeBackend(), analysis: version1());
     session.addDraft(headAnchor(logChangedLine), 'About log');
@@ -215,6 +222,7 @@ void main() {
       ),
       findsOneWidget,
     );
+    expect(find.text('1 draft · 1 not on a changed line'), findsOneWidget);
     await tester.tap(find.text('Review them'));
     await tester.pumpAndSettle();
     expect(find.text('a.toy:17'), findsOneWidget);

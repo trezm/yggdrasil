@@ -30,11 +30,15 @@ const helperChangedLine = 13;
 const helperOutsideHunkLine = 7;
 const logChangedLine = 17;
 
-Future<ReviewAnalysis> version1({PullRequestRef? pr}) => toyAnalysis(
-  FakeSource({
-    'a.toy': (baseA, headA1),
-    'b.toy': (baseB, headB),
-  }, pullRequest: pr),
+Future<ReviewAnalysis> version1({
+  PullRequestRef? pr,
+  String title = 'Fake change',
+}) => toyAnalysis(
+  FakeSource(
+    {'a.toy': (baseA, headA1), 'b.toy': (baseB, headB)},
+    pullRequest: pr,
+    title: title,
+  ),
 );
 
 Future<ReviewAnalysis> version2({PullRequestRef? pr}) => toyAnalysis(

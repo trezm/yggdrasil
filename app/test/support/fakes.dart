@@ -9,16 +9,21 @@ import 'package:yggdrasil/src/session/session_store.dart';
 
 /// An in-memory change set: path → (base text, head text); null = absent.
 class FakeSource implements ChangeSource {
-  FakeSource(this.texts, {String? headSha, this.pullRequest})
-    : headSha = headSha ?? 'h' * 40;
+  FakeSource(
+    this.texts, {
+    String? headSha,
+    this.pullRequest,
+    this.title = 'Fake change',
+  }) : headSha = headSha ?? 'h' * 40;
 
   final Map<String, (String?, String?)> texts;
   final String headSha;
   final PullRequestRef? pullRequest;
+  final String title;
 
   @override
   Future<ChangeSetInfo> info() async => ChangeSetInfo(
-    title: 'Fake change',
+    title: title,
     baseSha: 'b' * 40,
     headSha: headSha,
     baseLabel: 'main',

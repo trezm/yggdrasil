@@ -25,6 +25,28 @@ String blockKindNoun(ChangeBlock block) => switch (block.kind) {
   },
 };
 
+/// The short keyword shown before a declaration's name in the tree, so that
+/// `struct Server` and `impl Server` do not both read "Server": `type`,
+/// `impl`, `impl Display for` (Rust trait implementations), `const`, …
+/// Null for blocks that are not declarations.
+String? declarationKeyword(ChangeBlock block) {
+  if (block.kind != BlockKind.container) return null;
+  return switch (block.symbolKind) {
+    SymbolKind.type => 'type',
+    SymbolKind.interface => 'interface',
+    SymbolKind.impl => switch (block.qualifier) {
+      final trait? when trait.isNotEmpty => 'impl $trait for',
+      _ => 'impl',
+    },
+    SymbolKind.module => 'mod',
+    SymbolKind.constant => 'const',
+    SymbolKind.variable => 'var',
+    SymbolKind.typeAlias => 'alias',
+    SymbolKind.field => 'field',
+    _ => null,
+  };
+}
+
 /// "Added", "Modified" or "Removed".
 String changeTypeLabel(ChangeType type) => switch (type) {
   ChangeType.added => 'Added',

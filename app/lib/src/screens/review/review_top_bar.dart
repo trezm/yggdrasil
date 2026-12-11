@@ -36,9 +36,7 @@ class ReviewTopBar extends StatelessWidget {
     final orphanedLabel = session.hasBackend
         ? 'not on a changed line'
         : 'no longer in the diff';
-    final range = info == null
-        ? ''
-        : '${info.baseLabel} ← ${info.headLabel}';
+    final range = info == null ? '' : '${info.baseLabel} ← ${info.headLabel}';
     final loading = session.phase == LoadPhase.loading;
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: scheme.onSurfaceVariant,

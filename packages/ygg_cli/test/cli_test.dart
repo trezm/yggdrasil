@@ -122,18 +122,17 @@ def test_clean():
       expect(lines.skip(2).join('\n'), '''
 CALL TREES (3)
 ├─ ƒ load  app.py:1  +1 −1
-│  └─ ƒ clean  app.py:5  +2  [new]
+│  └─ ƒ clean  app.py:5  +4  [new]
 ├─ ƒ parse  src/lib.rs:1  +1 −1
 │  └─ ƒ tokenize  src/lib.rs:5  +3  [new]
 └─ ƒ unused  src/lib.rs:5  −1  [removed]
 TESTS (1)
-└─ ƒ test_clean  tests/test_app.py:4  +2  [new]
+└─ ƒ test_clean  tests/test_app.py:4  +4  [new]
    └─ ƒ clean  app.py:5  ↗
-OTHER CHANGES (4)
+OTHER CHANGES (3)
 ├─ ▤ README.md  +1 −1
-├─ ▤ app.py (file scope)  +2
 ├─ ▤ src/broken.rs (file scope)  +1  [new]
-└─ ▤ tests/test_app.py (file scope)  +3  [new]
+└─ ▤ tests/test_app.py (file scope)  +1  [new]
 legend: ? ambiguous edge   ↗ shown above   ↻ calls an ancestor
 EDGES (3)
   app.py#load → app.py#clean  resolved  head:2:12
@@ -290,9 +289,7 @@ o/r#5  Extract g
 main ← me:g  (1111111..2222222)  1 file  +4 −1
 CALL TREES (1)
 └─ ƒ f  a.py:1  +1 −1
-   └─ ƒ g  a.py:5  +2  [new]
-OTHER CHANGES (1)
-└─ ▤ a.py (file scope)  +2
+   └─ ƒ g  a.py:5  +4  [new]
 ''');
       expect(seen.first.headers['authorization'], 'Bearer secret');
     });

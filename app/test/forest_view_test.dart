@@ -105,6 +105,50 @@ void main() {
     expect(find.text('OTHER CHANGES'), findsNothing);
   });
 
+  testWidgets('declaration rows name their kind', (tester) async {
+    ChangeBlock decl(
+      String id,
+      String name,
+      SymbolKind kind, {
+      String? qualifier,
+    }) => ChangeBlock(
+      id: id,
+      kind: BlockKind.container,
+      changeType: ChangeType.modified,
+      path: 'src/server.rs',
+      name: name,
+      qualifiedName: name,
+      symbolKind: kind,
+      qualifier: qualifier,
+    );
+    final blocks = [
+      decl('a', 'Server', SymbolKind.type),
+      decl('b', 'Server', SymbolKind.impl),
+      decl('c', 'Server', SymbolKind.impl, qualifier: 'Display'),
+      decl('d', 'MAX', SymbolKind.constant),
+    ];
+    final c = ForestController(
+      forest: ChangeForest(
+        declarations: [for (final b in blocks) TreeNode(blockId: b.id)],
+      ),
+      graph: ChangeGraph(
+        blocks: {for (final b in blocks) b.id: b},
+        edges: const [],
+      ),
+    );
+    addTearDown(c.dispose);
+    useDesktopWindow(tester);
+    await tester.pumpWidget(harness(_Host(controller: c)));
+    for (final text in [
+      'type Server  server.rs',
+      'impl Server  server.rs',
+      'impl Display for Server  server.rs',
+      'const MAX  server.rs',
+    ]) {
+      expect(find.text(text, findRichText: true), findsOneWidget, reason: text);
+    }
+  });
+
   testWidgets('collapses and expands with the chevron', (tester) async {
     await _pump(tester);
     expect(_row('parse_headers'), findsOneWidget);

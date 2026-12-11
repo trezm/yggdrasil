@@ -149,6 +149,14 @@ class ForestNodeTile extends StatelessWidget {
       child: Text.rich(
         TextSpan(
           children: [
+            if (declarationKeyword(block) case final keyword?)
+              TextSpan(
+                text: '$keyword ',
+                style: style.copyWith(
+                  color: colors.dimmedText,
+                  decoration: TextDecoration.none,
+                ),
+              ),
             qualifiedNameSpan(context, block, style: style),
             if (location.isNotEmpty)
               TextSpan(
