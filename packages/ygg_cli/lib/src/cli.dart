@@ -15,6 +15,7 @@ import 'text_renderer.dart';
 final class CliFailure implements Exception {
   const CliFailure(this.message);
 
+  /// One line, without the `ygg: ` prefix.
   final String message;
 
   @override
@@ -51,7 +52,10 @@ final class YggCli {
   /// Whether [out] is a terminal (colours are only used then).
   final bool stdoutIsTerminal;
 
+  /// The process environment (see the constructor).
   final Map<String, String> environment;
+
+  /// Runs `git` and `gh`.
   final ProcessRunner runner;
   final http.Client Function() _httpClient;
   final SyntaxAnalyzer Function() _analyzer;

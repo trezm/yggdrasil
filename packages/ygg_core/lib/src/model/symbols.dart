@@ -49,6 +49,7 @@ final class SymbolDef {
     required this.nameLine,
     this.scope = const [],
     this.qualifier,
+    this.supertypes = const [],
     String? qualifiedName,
   }) : _qualifiedName = qualifiedName;
 
@@ -67,6 +68,13 @@ final class SymbolDef {
   /// name in Rust `impl Display for Foo` (`'Display'`). Used to tell apart
   /// definitions that would otherwise share a qualified name.
   final String? qualifier;
+
+  /// Simple names of the types this definition declares it extends,
+  /// implements, mixes in or embeds: `class A(B, C)`, `class A extends B
+  /// implements I`, Dart `with M`, a Go struct's embedded types. Empty for
+  /// everything that is not a type or interface, and where the language has
+  /// no such declaration (Rust: the trait of an `impl` is the [qualifier]).
+  final List<String> supertypes;
 
   /// Full extent of the definition, INCLUDING the contiguous doc comments,
   /// attributes, annotations and decorators directly above it.
@@ -126,12 +134,48 @@ final class CallRef {
       '${receiver == null ? '' : '$receiver → '}$name @$line:$column';
 }
 
+/// A name bound to a value in a file: a parameter, a local variable, a method
+/// receiver (Go `func (c *Context)`), a loop or pattern variable, or a
+/// file-level variable.
+///
+/// The resolver uses bindings for two things: a bare call `f()` whose name is
+/// a local binding calls a value, not a definition; and a receiver `x.f()`
+/// whose declared type is known can be matched by type instead of by name.
+final class LocalBinding {
+  const LocalBinding({
+    required this.name,
+    required this.line,
+    this.types = const [],
+  });
+
+  final String name;
+
+  /// 1-based line of the bound NAME token. A binding belongs to the outermost
+  /// callable definition whose span contains this line, or to the file when
+  /// there is none.
+  final int line;
+
+  /// Simple names of the types in the binding's declared type, outermost
+  /// first: `App` for `app: App`, `*App`, `&mut App`; `[Arc, Mutex, Foo]` for
+  /// `Arc<Mutex<Foo>>`; `[Foo]` for `x = Foo(...)`, `new Foo()`,
+  /// `Foo::new()`, `Foo{}` and Go `NewFoo()`, where the initialiser makes the
+  /// type evident. Empty when the type is not syntactically evident, and for
+  /// types that are type parameters of an enclosing definition (`T`, `C:
+  /// Context`), which say nothing about the concrete type.
+  final List<String> types;
+
+  @override
+  String toString() =>
+      '$name${types.isEmpty ? '' : ': ${types.join('<')}'} @$line';
+}
+
 /// Everything the analyzer extracted from one version of one file.
 final class FileSymbols {
   const FileSymbols({
     required this.language,
     required this.defs,
     required this.calls,
+    this.bindings = const [],
     this.hasErrors = false,
   });
 
@@ -144,6 +188,9 @@ final class FileSymbols {
 
   /// In source order.
   final List<CallRef> calls;
+
+  /// In source order. May list the same name several times.
+  final List<LocalBinding> bindings;
 
   /// True when the syntax tree contains ERROR / MISSING nodes. Results are
   /// still usable, just possibly incomplete.

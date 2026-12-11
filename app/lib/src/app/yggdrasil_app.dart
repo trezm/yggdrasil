@@ -26,6 +26,9 @@ class YggdrasilApp extends StatelessWidget {
         theme: YggTheme.light(),
         darkTheme: YggTheme.dark(),
         themeMode: mode,
+        // A navigator is only built with home, routes or onGenerateRoute.
+        onGenerateRoute: (_) =>
+            MaterialPageRoute<void>(builder: (_) => const HomeScreen()),
         onGenerateInitialRoutes: (_) => [
           MaterialPageRoute<void>(builder: (_) => const HomeScreen()),
           if (initialReview case final spec?)

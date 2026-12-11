@@ -9,12 +9,13 @@ enum BlockKind {
   /// A function / method / constructor that has changed lines.
   callable,
 
-  /// A type / trait / impl / module with changed lines that are NOT inside any
-  /// callable (fields, signature, attributes, ...).
+  /// A declaration with changed lines that are NOT inside any callable: a
+  /// type / trait / impl / module (fields, signature, attributes, ...), or a
+  /// top-level constant, variable or type alias.
   container,
 
   /// Changed lines of a parsed file that are not inside any definition
-  /// (imports, top-level statements, constants, ...). At most one per file.
+  /// (imports, top-level statements, ...). At most one per file.
   fileScope,
 
   /// A whole file that could not be broken down: unsupported language, binary,
@@ -43,6 +44,7 @@ final class ChangeBlock {
     this.additions = 0,
     this.deletions = 0,
     this.language,
+    this.isTest = false,
   });
 
   /// Unique within an analysis and stable across re-analysis of the same
@@ -82,6 +84,12 @@ final class ChangeBlock {
   final int deletions;
 
   final String? language;
+
+  /// Test, benchmark or fixture code, judged by the file path
+  /// (`tests/`, `*_test.go`, `*.spec.ts`, ...) and by an enclosing `tests`
+  /// module. Test callables are listed under [ChangeForest.tests] and are
+  /// never the target of a name-only guess from non-test code.
+  final bool isTest;
 }
 
 enum EdgeConfidence {
@@ -192,13 +200,21 @@ final class TreeNode {
 final class ChangeForest {
   const ChangeForest({
     this.callTrees = const [],
+    this.tests = const [],
     this.declarations = const [],
     this.others = const [],
   });
 
-  /// Trees of [BlockKind.callable] blocks. Roots are callables that no other
-  /// changed callable calls. Largest tree first.
+  /// Trees of the [BlockKind.callable] blocks that are not test code, built
+  /// from the edges between them. Roots are callables that no other changed
+  /// non-test callable calls. Largest tree first.
   final List<TreeNode> callTrees;
+
+  /// Trees rooted at test callables ([ChangeBlock.isTest]). Children follow
+  /// every edge; a block already shown under [callTrees] (or an earlier test
+  /// tree) appears as a [TreeNodeKind.repeat] leaf, so each block is still
+  /// expanded exactly once in the whole forest.
+  final List<TreeNode> tests;
 
   /// [BlockKind.container] blocks. Flat.
   final List<TreeNode> declarations;
@@ -206,5 +222,10 @@ final class ChangeForest {
   /// [BlockKind.fileScope] and [BlockKind.file] blocks. Flat.
   final List<TreeNode> others;
 
-  Iterable<TreeNode> get roots => [...callTrees, ...declarations, ...others];
+  Iterable<TreeNode> get roots => [
+    ...callTrees,
+    ...tests,
+    ...declarations,
+    ...others,
+  ];
 }

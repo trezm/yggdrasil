@@ -13,7 +13,8 @@ import 'dart:io';
 ///   `Report.render` (`report.render()`) → `format_row`
 /// - `Client.fetchUser` → `normalizeId`, `Client.url` (`this.`),
 ///   `parseUser` (arrow function)
-/// - `Server::new` alone.
+/// - `Server::new` and `defaults` alone (`defaults` is long and changes only
+///   on its last entry, so its first rows lie outside every hunk).
 Future<Directory> createPolyglotRepo() async {
   final dir = await Directory.systemTemp.createTemp('ygg_polyglot');
   Future<void> git(List<String> args) async {
@@ -81,6 +82,18 @@ fn handle(req: String) {
 
 fn legacy_log(msg: &str) {
     eprintln!("{}", msg);
+}
+
+fn defaults() -> Vec<(&'static str, u32)> {
+    vec![
+        ("timeout", 30),
+        ("retries", 3),
+        ("backlog", 128),
+        ("workers", 4),
+        ("queue", 64),
+        ("buffer", 4096),
+        ("keepalive", 75),
+    ]
 }
 ''',
   'web/client.ts': '''
@@ -166,6 +179,18 @@ fn handle(req: String) {
 
 fn validate(req: &str) -> bool {
     req.starts_with("GET ")
+}
+
+fn defaults() -> Vec<(&'static str, u32)> {
+    vec![
+        ("timeout", 30),
+        ("retries", 3),
+        ("backlog", 128),
+        ("workers", 4),
+        ("queue", 64),
+        ("buffer", 4096),
+        ("keepalive", 90),
+    ]
 }
 ''',
   'web/client.ts': '''

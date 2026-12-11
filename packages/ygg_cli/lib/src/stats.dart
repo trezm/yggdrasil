@@ -10,14 +10,17 @@ final class StageTimings {
   /// Duration per stage, in the order the stages ran. Only stages that ran
   /// are present.
   final Map<AnalysisStage, Duration> stages;
+
+  /// From the first progress report to [StageTimer.finish].
   final Duration total;
 }
 
 /// Records [AnalysisProgress] reports and turns them into [StageTimings].
 final class StageTimer {
-  /// [elapsed] reads the time since the start of the analysis.
+  /// Creates a timer that reads the clock through [elapsed].
   StageTimer(this.elapsed);
 
+  /// Reads the time since the start of the analysis.
   final Duration Function() elapsed;
   final _starts = <AnalysisStage, Duration>{};
 
@@ -103,10 +106,19 @@ final class AnalysisCounts {
     );
   }
 
+  /// Changed files.
   final int files;
+
+  /// Blocks per [BlockKind], every kind present.
   final Map<BlockKind, int> blocksByKind;
+
+  /// Blocks per [ChangeType], every type present.
   final Map<ChangeType, int> blocksByChange;
+
+  /// Edges with [EdgeConfidence.resolved].
   final int resolvedEdges;
+
+  /// Edges with [EdgeConfidence.ambiguous].
   final int ambiguousEdges;
 
   /// Number of call trees.
@@ -118,8 +130,13 @@ final class AnalysisCounts {
   /// Nodes on the longest root-to-leaf path of any call tree (0 without
   /// trees).
   final int maxDepth;
+
+  /// [TreeNodeKind.repeat] nodes in the call trees.
   final int repeatNodes;
+
+  /// [TreeNodeKind.cycle] nodes in the call trees.
   final int cycleNodes;
 
+  /// All blocks.
   int get blocks => blocksByKind.values.fold(0, (a, b) => a + b);
 }

@@ -16,6 +16,7 @@ const exitFailure = 1;
 final class UsageError implements Exception {
   const UsageError(this.message);
 
+  /// What is wrong with the command line.
   final String message;
 
   @override
@@ -43,6 +44,7 @@ final class LocalTarget extends Target {
 final class PullRequestTarget extends Target {
   const PullRequestTarget(this.pullRequest);
 
+  /// The pull request from `--pr`.
   final PullRequestRef pullRequest;
 }
 
@@ -57,6 +59,7 @@ final class TreeOptions {
     this.noColor = false,
   });
 
+  /// What to analyse.
   final Target target;
 
   /// `--repo`: the local repository (for a pull request: a clone of it).
@@ -64,9 +67,16 @@ final class TreeOptions {
   /// API only for pull requests.
   final String? repo;
 
+  /// `--json`: print the analysis as JSON instead of text.
   final bool json;
+
+  /// `--edges`: list every call edge after the forest.
   final bool edges;
+
+  /// `--stats`: print counts and per-stage timings.
   final bool stats;
+
+  /// `--no-color`: never emit ANSI escape sequences.
   final bool noColor;
 }
 
@@ -84,6 +94,7 @@ final class HelpCommand extends Command {
 final class TreeCommand extends Command {
   const TreeCommand(this.options);
 
+  /// The parsed options.
   final TreeOptions options;
 }
 

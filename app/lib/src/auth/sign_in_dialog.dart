@@ -32,6 +32,7 @@ class SignInDialog extends StatefulWidget {
 
 class _SignInDialogState extends State<SignInDialog> {
   final _token = TextEditingController();
+  bool _closed = false;
 
   AuthController get _auth => widget.auth;
 
@@ -49,7 +50,9 @@ class _SignInDialogState extends State<SignInDialog> {
   }
 
   void _onAuth() {
-    if (_auth.isSignedIn && mounted) {
+    if (_closed || !mounted) return;
+    if (_auth.isSignedIn) {
+      _closed = true;
       Navigator.of(context).pop(false);
     } else {
       setState(() {});

@@ -38,7 +38,8 @@ final class ErrorText {
 /// (a token) is removed from every message as a last line of defence.
 ErrorText describeError(Object error, {String? secret}) {
   final text = _describe(error);
-  if (secret == null || secret.isEmpty) return text;
+  // Real tokens are long; scrubbing a short string would mangle the text.
+  if (secret == null || secret.length < 8) return text;
   String scrub(String s) => s.replaceAll(secret, '***');
   return ErrorText(
     scrub(text.message),
