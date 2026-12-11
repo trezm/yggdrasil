@@ -126,7 +126,7 @@ CALL TREES (3)
 ├─ ƒ parse  src/lib.rs:1  +1 −1
 │  └─ ƒ tokenize  src/lib.rs:5  +3  [new]
 └─ ƒ unused  src/lib.rs:5  −1  [removed]
-TESTS (1)
+TESTS & EXAMPLES (1)
 └─ ƒ test_clean  tests/test_app.py:4  +4  [new]
    └─ ƒ clean  app.py:5  ↗
 OTHER CHANGES (3)

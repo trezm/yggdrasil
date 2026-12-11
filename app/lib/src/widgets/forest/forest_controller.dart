@@ -5,7 +5,7 @@ import 'package:ygg_core/model.dart';
 /// The sections of the tree pane, in display order.
 enum ForestSection {
   callTrees('Call trees'),
-  tests('Tests'),
+  tests('Tests & examples'),
   declarations('Types & declarations'),
   others('Other changes');
 

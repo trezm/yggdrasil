@@ -7,7 +7,7 @@ import 'package:ygg_core/model.dart';
 /// - `run` calls `parse` (ambiguous), which is expanded under `main` already
 ///   (a repeat);
 /// - the test `test_run` calls `run` (resolved), shown as a repeat under
-///   TESTS;
+///   TESTS & EXAMPLES;
 /// - a container, a file-scope block and a whole-file block.
 ReviewAnalysis sampleAnalysis({List<String> warnings = const []}) {
   const blocks = [

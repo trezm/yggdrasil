@@ -17,7 +17,7 @@ CALL TREES (2)
 │  └─ ƒ old  src/a.rs:10  −4  [removed]
 └─ ƒ run  tools/b.py:6  +2  [new]
    └─ ƒ Parser::parse  src/a.rs:8  ?  ↗
-TESTS (1)
+TESTS & EXAMPLES (1)
 └─ ƒ test_run  tests/test_b.py:1  +2  [new]
    └─ ƒ run  tools/b.py:6  ↗
 TYPES & DECLARATIONS (1)

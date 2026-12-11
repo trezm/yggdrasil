@@ -44,7 +44,7 @@ final class TextRenderer {
 
     for (final (title, nodes) in [
       ('CALL TREES', forest.callTrees),
-      ('TESTS', forest.tests),
+      ('TESTS & EXAMPLES', forest.tests),
       ('TYPES & DECLARATIONS', forest.declarations),
       ('OTHER CHANGES', forest.others),
     ]) {

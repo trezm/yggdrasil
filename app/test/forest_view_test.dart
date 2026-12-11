@@ -84,7 +84,7 @@ void main() {
   testWidgets('shows the four sections with counts', (tester) async {
     await _pump(tester);
     expect(find.text('CALL TREES'), findsOneWidget);
-    expect(find.text('TESTS'), findsOneWidget);
+    expect(find.text('TESTS & EXAMPLES'), findsOneWidget);
     expect(find.text('TYPES & DECLARATIONS'), findsOneWidget);
     expect(find.text('OTHER CHANGES'), findsOneWidget);
     expect(find.text('18'), findsOneWidget);

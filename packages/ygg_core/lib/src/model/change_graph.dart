@@ -85,10 +85,11 @@ final class ChangeBlock {
 
   final String? language;
 
-  /// Test, benchmark or fixture code, judged by the file path
-  /// (`tests/`, `*_test.go`, `*.spec.ts`, ...) and by an enclosing `tests`
-  /// module. Test callables are listed under [ChangeForest.tests] and are
-  /// never the target of a name-only guess from non-test code.
+  /// Code that exercises the code under review rather than being it: test,
+  /// benchmark, example or fixture code, judged by the file path (`tests/`,
+  /// `examples/`, `*_test.go`, `*.spec.ts`, ...) and by an enclosing `tests`
+  /// module. Such callables are listed under [ChangeForest.tests] and are
+  /// never the target of a call from other code.
   final bool isTest;
 }
 
