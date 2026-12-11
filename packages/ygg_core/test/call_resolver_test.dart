@@ -3,100 +3,251 @@ import 'package:ygg_core/ygg_core.dart';
 
 import 'support/fixtures.dart';
 
-ChangeBlock fn(String path, String name, [List<String> scope = const []]) =>
-    ChangeBlock(
-      id: '$path#${[...scope, name].join('.')}',
-      kind: BlockKind.callable,
-      changeType: ChangeType.modified,
-      path: path,
-      name: name,
-      qualifiedName: [...scope, name].join('.'),
-      symbolKind: scope.isEmpty ? SymbolKind.function : SymbolKind.method,
-      scope: scope,
-      headSpan: const LineSpan(1, 2),
-    );
+/// A callable block; a non-empty [scope] makes it a method unless [kind]
+/// says otherwise.
+ChangeBlock fn(
+  String path,
+  String name, [
+  List<String> scope = const [],
+  SymbolKind? kind,
+  String? qualifier,
+  String? language = 'rust',
+]) => ChangeBlock(
+  id: '$path#${[...scope, name].join('.')}',
+  kind: BlockKind.callable,
+  changeType: ChangeType.modified,
+  path: path,
+  name: name,
+  qualifiedName: [...scope, name].join('.'),
+  symbolKind: kind ?? (scope.isEmpty ? SymbolKind.function : SymbolKind.method),
+  scope: scope,
+  qualifier: qualifier,
+  headSpan: const LineSpan(1, 2),
+  language: language,
+);
 
-CallRef call(String name, [String? receiver]) =>
-    CallRef(name: name, receiver: receiver, line: 1, column: 0, endColumn: 1);
+CallRef call(String name, [String? receiver, bool viaPath = false]) => CallRef(
+  name: name,
+  receiver: receiver,
+  viaPath: viaPath,
+  line: 1,
+  column: 0,
+  endColumn: 1,
+);
+
+CallRef path(String name, String receiver) => call(name, receiver, true);
 
 void main() {
+  // A Rust method `Server::caller` in src/a.rs.
   final caller = fn('src/a.rs', 'caller', ['Server']);
-  final freeCaller = fn('src/a.rs', 'caller');
 
   CallGrade grade(CallRef c, ChangeBlock target, [ChangeBlock? from]) =>
       gradeCandidate(from ?? caller, c, target);
 
   group('grades (one test per row of the table)', () {
-    test('bare f(): free function, same file → strong', () {
-      expect(grade(call('f'), fn('src/a.rs', 'f')), CallGrade.strong);
-    });
-    test('bare f(): free function, other file → plausible', () {
-      expect(grade(call('f'), fn('src/b.rs', 'f')), CallGrade.plausible);
-    });
-    test('bare f(): method in the same scope → strong', () {
+    test('constructor call: same file → strong, other file → plausible', () {
+      final py = fn('m/a.py', 'caller', [], null, null, 'python');
+      final init = fn('m/a.py', '__init__', ['Foo'], SymbolKind.constructor);
+      expect(grade(call('Foo'), init, py), CallGrade.strong);
       expect(
-        grade(call('f'), fn('src/other.rs', 'f', ['Server'])),
+        grade(
+          call('Foo'),
+          fn('m/b.py', '__init__', ['Foo'], SymbolKind.constructor),
+          py,
+        ),
+        CallGrade.plausible,
+      );
+      // Only for bare calls, and only for constructors of that type.
+      expect(grade(call('Foo', 'models'), init, py), CallGrade.rejected);
+      expect(
+        grade(
+          call('Foo'),
+          fn('m/a.py', '__init__', ['Bar'], SymbolKind.constructor),
+          py,
+        ),
+        CallGrade.rejected,
+      );
+      expect(
+        grade(call('Foo'), fn('m/a.py', 'helper', ['Foo']), py),
+        CallGrade.rejected,
+      );
+    });
+
+    test('bare f(): free function, same file / other file', () {
+      expect(grade(call('f'), fn('src/a.rs', 'f')), CallGrade.strong);
+      expect(grade(call('f'), fn('src/b.rs', 'f')), CallGrade.plausible);
+      // A function inside an inline module is free, whatever its scope.
+      expect(
+        grade(call('f'), fn('src/a.rs', 'f', ['m'], SymbolKind.function)),
         CallGrade.strong,
       );
     });
-    test('bare f(): method of another type → weak', () {
-      expect(grade(call('f'), fn('src/a.rs', 'f', ['Client'])), CallGrade.weak);
-      // "Same scope" needs a non-empty scope.
-      expect(
-        grade(call('f'), fn('src/a.rs', 'f', ['Server']), freeCaller),
-        CallGrade.weak,
-      );
-      // ... and equal lists, not just the same innermost name.
-      expect(
-        grade(call('f'), fn('src/a.rs', 'f', ['outer', 'Server'])),
-        CallGrade.weak,
-      );
-    });
-    test('self-like receiver: same scope → strong', () {
-      for (final r in ['self', 'Self', 'this', 'super', 'cls', '&mut self']) {
+
+    test('bare f(), implicit-receiver language: method same scope / other', () {
+      for (final language in implicitReceiverLanguages) {
+        final from = fn('lib/a.x', 'caller', ['Server'], null, null, language);
         expect(
-          grade(call('f', r), fn('src/b.rs', 'f', ['Server'])),
+          grade(call('f'), fn('lib/b.x', 'f', ['Server']), from),
           CallGrade.strong,
-          reason: r,
+          reason: language,
+        );
+        expect(
+          grade(call('f'), fn('lib/a.x', 'f', ['Client']), from),
+          CallGrade.weak,
+          reason: language,
         );
       }
     });
-    test('self-like receiver: method of another type → weak', () {
+
+    test('bare f(), any other language: method → rejected', () {
+      for (final language in ['rust', 'python', 'typescript', 'go', null]) {
+        final from = fn('a', 'caller', ['Server'], null, null, language);
+        expect(
+          grade(call('f'), fn('a', 'f', ['Server']), from),
+          CallGrade.rejected,
+          reason: language,
+        );
+        expect(
+          grade(
+            call('new'),
+            fn('a', 'new', ['Server'], SymbolKind.constructor),
+            from,
+          ),
+          CallGrade.rejected,
+          reason: language,
+        );
+      }
+    });
+
+    test('path keyword: free function same file / other file', () {
+      expect(grade(path('f', 'self'), fn('src/a.rs', 'f')), CallGrade.strong);
       expect(
-        grade(call('f', 'self'), fn('src/a.rs', 'f', ['Base'])),
+        grade(path('f', 'super'), fn('src/b.rs', 'f')),
+        CallGrade.plausible,
+      );
+      expect(
+        grade(path('f', 'crate'), fn('src/b.rs', 'f')),
+        CallGrade.plausible,
+      );
+      expect(
+        grade(path('f', 'super::super'), fn('lib.rs', 'f')),
+        CallGrade.plausible,
+      );
+    });
+
+    test('path keyword: method → rejected', () {
+      expect(
+        grade(path('f', 'self'), fn('src/a.rs', 'f', ['Server'])),
+        CallGrade.rejected,
+      );
+      expect(
+        grade(path('f', 'super'), fn('src/b.rs', 'f', ['X'])),
+        CallGrade.rejected,
+      );
+    });
+
+    test('self-like receiver: method same scope / other type', () {
+      final cases = [
+        call('f', 'self'),
+        call('f', 'this'),
+        call('f', 'super'),
+        call('f', 'cls'),
+        call('f', '&mut self'),
+        path('f', 'Self'),
+      ];
+      for (final c in cases) {
+        expect(
+          grade(c, fn('src/b.rs', 'f', ['Server'])),
+          CallGrade.strong,
+          reason: '$c',
+        );
+        expect(
+          grade(c, fn('src/a.rs', 'f', ['Base'])),
+          CallGrade.weak,
+          reason: '$c',
+        );
+      }
+      // Equal, non-empty scope lists only.
+      expect(
+        grade(call('f', 'self'), fn('src/a.rs', 'f', ['outer', 'Server'])),
         CallGrade.weak,
       );
+      // `Self` by member access and `self` by path are not self-like.
+      expect(
+        grade(call('f', 'Self'), fn('src/a.rs', 'f', ['Server'])),
+        CallGrade.rejected,
+      );
+      expect(
+        grade(path('f', 'self'), fn('src/a.rs', 'f', ['Server'])),
+        CallGrade.rejected,
+      );
     });
+
     test('self-like receiver: free function → rejected', () {
       expect(grade(call('f', 'this'), fn('src/a.rs', 'f')), CallGrade.rejected);
+      expect(grade(path('f', 'Self'), fn('src/a.rs', 'f')), CallGrade.rejected);
     });
-    test('X.f() / X::f(): last segment is the innermost scope → strong', () {
+
+    test('last segment is the innermost scope name → strong', () {
       final target = fn('src/p.rs', 'parse', ['Parser']);
+      expect(grade(path('parse', 'Parser'), target), CallGrade.strong);
       expect(grade(call('parse', 'Parser'), target), CallGrade.strong);
       expect(
-        grade(call('parse', 'crate::parser::Parser'), target),
+        grade(path('parse', 'crate::parser::Parser'), target),
+        CallGrade.strong,
+      );
+      // An inline module: `m::f()` → free `f` in `mod m {}`.
+      expect(
+        grade(path('f', 'm'), fn('src/x.rs', 'f', ['m'], SymbolKind.function)),
         CallGrade.strong,
       );
     });
-    test('m.f() / m::f(): module name of a free function → strong', () {
+
+    test(
+      'last segment is a module name of the file, free function → strong',
+      () {
+        expect(
+          grade(call('get', 'util'), fn('src/util.rs', 'get')),
+          CallGrade.strong,
+        );
+        expect(
+          grade(path('get', 'crate::util'), fn('src/util/mod.rs', 'get')),
+          CallGrade.strong,
+        );
+        expect(
+          grade(call('get', 'util'), fn('web/util/index.ts', 'get')),
+          CallGrade.strong,
+        );
+        expect(
+          grade(call('Get', 'http'), fn('pkg/http/client.go', 'Get')),
+          CallGrade.strong,
+        );
+        // Methods do not match by module name.
+        expect(
+          grade(call('get', 'util'), fn('src/util.rs', 'get', ['Cache'])),
+          CallGrade.weak,
+        );
+      },
+    );
+
+    test('trait-qualified call: last segment is the qualifier → plausible', () {
       expect(
-        grade(call('get', 'util'), fn('src/util.rs', 'get')),
-        CallGrade.strong,
+        grade(
+          path('fmt', 'Display'),
+          fn('src/a.rs', 'fmt', ['Point'], null, 'Display'),
+        ),
+        CallGrade.plausible,
       );
       expect(
-        grade(call('get', 'crate::util'), fn('src/util/mod.rs', 'get')),
-        CallGrade.strong,
-      );
-      expect(
-        grade(call('get', 'util'), fn('web/util/index.ts', 'get')),
-        CallGrade.strong,
-      );
-      expect(
-        grade(call('Get', 'http'), fn('pkg/http/client.go', 'Get')),
-        CallGrade.strong,
+        grade(
+          path('fmt', 'fmt::Display'),
+          fn('src/a.rs', 'fmt', ['Point'], null, 'Display'),
+        ),
+        CallGrade.plausible,
       );
     });
-    test('v.f(): folded receiver matches the scope name → plausible', () {
+
+    test('folded receiver matches the scope name, method → plausible', () {
       expect(
         grade(call('parse', 'parser'), fn('src/p.rs', 'parse', ['Parser'])),
         CallGrade.plausible,
@@ -108,17 +259,109 @@ void main() {
         ),
         CallGrade.plausible,
       );
+      // Free functions are not matched this way.
+      expect(
+        grade(
+          call('parse', 'parser'),
+          fn('src/p.rs', 'parse', ['Parser'], SymbolKind.function),
+        ),
+        CallGrade.rejected,
+      );
     });
-    test('any other receiver: method → weak', () {
+
+    test('receiver naming a type or namespace → rejected', () {
+      // Regressions: `Vec::new()` and `mem::swap()` are not our methods.
+      expect(
+        grade(path('new', 'Vec'), fn('src/s.rs', 'new', ['Server'])),
+        CallGrade.rejected,
+      );
+      expect(
+        grade(path('swap', 'mem'), fn('src/b.rs', 'swap', ['Buffer'])),
+        CallGrade.rejected,
+      );
+      expect(
+        grade(path('swap', 'std::mem'), fn('src/b.rs', 'swap')),
+        CallGrade.rejected,
+      );
+      // Upper-case last segment by member access.
+      expect(
+        grade(call('f', 'Foo'), fn('src/a.rs', 'f', ['Bar'])),
+        CallGrade.rejected,
+      );
+      expect(
+        grade(call('f', 'a.Foo'), fn('src/a.rs', 'f')),
+        CallGrade.rejected,
+      );
+    });
+
+    test('any other receiver: method → weak, free function → rejected', () {
       expect(
         grade(call('get', 'cache'), fn('src/h.rs', 'get', ['HttpClient'])),
         CallGrade.weak,
       );
-    });
-    test('any other receiver: free function → rejected', () {
       expect(
         grade(call('get', 'cache'), fn('src/a.rs', 'get')),
         CallGrade.rejected,
+      );
+    });
+  });
+
+  group('regressions at the resolver level', () {
+    CallResolution resolve(
+      ChangeBlock from,
+      List<ChangeBlock> blocks,
+      CallRef c,
+    ) => NameCallResolver([from, ...blocks]).resolve(from, c);
+
+    test('bare helper() in a Python method links to the module function', () {
+      final from = fn('m/a.py', 'run', ['C'], null, null, 'python');
+      final sibling = fn('m/a.py', 'helper', ['C'], null, null, 'python');
+      final module = fn('m/a.py', 'helper', [], null, null, 'python');
+      expect(resolve(from, [sibling, module], call('helper')).targets, [
+        module.id,
+      ]);
+      expect(resolve(from, [sibling], call('helper')).targets, isEmpty);
+    });
+
+    test('bare helper() in a Dart method links to the sibling method', () {
+      final from = fn('lib/a.dart', 'run', ['C'], null, null, 'dart');
+      final sibling = fn('lib/a.dart', 'helper', ['C'], null, null, 'dart');
+      final r = resolve(from, [sibling], call('helper'));
+      expect(r.targets, [sibling.id]);
+      expect(r.confidence, EdgeConfidence.resolved);
+    });
+
+    test('Foo(...) in Python links to Foo.__init__', () {
+      final from = fn('m/a.py', 'main', [], null, null, 'python');
+      final init = fn('m/foo.py', '__init__', ['Foo'], SymbolKind.constructor);
+      final r = resolve(from, [init], call('Foo'));
+      expect(r.targets, [init.id]);
+      expect(r.confidence, EdgeConfidence.resolved);
+    });
+
+    test('a constructor named like its type is listed once', () {
+      final from = fn('lib/a.dart', 'main', [], null, null, 'dart');
+      final ctor = fn('lib/foo.dart', 'Foo', ['Foo'], SymbolKind.constructor);
+      final r = resolve(from, [ctor], call('Foo'));
+      expect(r.targets, [ctor.id]);
+      expect(r.confidence, EdgeConfidence.resolved);
+    });
+
+    test('Vec::new() does not link to Server::new; m::f() reaches mod m', () {
+      final newFn = fn('src/server.rs', 'new', ['Server']);
+      expect(resolve(caller, [newFn], path('new', 'Vec')).targets, isEmpty);
+      final inline = fn('src/x.rs', 'f', ['m'], SymbolKind.function);
+      expect(resolve(caller, [inline], path('f', 'm')).targets, [inline.id]);
+    });
+
+    test('super::f() links to a free f in another file as plausible', () {
+      final f = fn('src/lib.rs', 'f');
+      final r = resolve(caller, [f], path('f', 'super'));
+      expect(r.targets, [f.id]);
+      expect(r.confidence, EdgeConfidence.resolved);
+      expect(
+        gradeCandidate(caller, path('f', 'super'), f),
+        CallGrade.plausible,
       );
     });
   });

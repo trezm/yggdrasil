@@ -135,6 +135,10 @@ ReviewAnalysis buildAnalysis({
 /// non-binary file (at most [concurrency] files at a time), extracts symbols
 /// with [analyzer] and calls [buildAnalysis].
 ///
+/// A non-binary file without hunks gets hunks computed with [diffLines] when
+/// both of its sides are known and differ; a side the file does not have
+/// counts as empty, a side that exists but could not be read is unknown.
+///
 /// A file that fails to read or parse is degraded to a whole-file block with
 /// a warning; failures of [ChangeSource.info] and [ChangeSource.files]
 /// propagate.
@@ -182,7 +186,11 @@ Future<ReviewAnalysis> analyzeChangeSet({
         ]);
         baseText[i] = texts[0];
         headText[i] = texts[1];
-        final (b, h) = (texts[0], texts[1]);
+        // Hosts omit the patch of large files. A side that does not exist is
+        // empty; a side that exists but could not be read prevents the
+        // fallback.
+        final b = basePath == null ? '' : texts[0];
+        final h = headPath == null ? '' : texts[1];
         if (change.hunks.isEmpty && b != null && h != null && b != h) {
           final hunks = diffLines(b, h);
           final counts = countChanges(hunks);

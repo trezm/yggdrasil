@@ -77,12 +77,12 @@ FakeSource sourceOf(
 final _main = (
   src('''
 fn main
-  serve()
+  Server.serve()
 end
 '''),
   src('''
 fn main
-  serve()
+  Server.serve()
   log()
 end
 '''),
@@ -134,7 +134,7 @@ void main() {
     expect(
       a.graph.edges.map((e) => '${e.from} -> ${e.to} ${e.confidence.name}'),
       [
-        'src/main.toy#main -> src/server.toy#Server.serve ambiguous',
+        'src/main.toy#main -> src/server.toy#Server.serve resolved',
         'src/server.toy#Server.serve -> src/server.toy#Server.handle resolved',
       ],
     );
@@ -203,6 +203,197 @@ void main() {
       'same.txt',
     ]);
     expect(a.files[1].hunks, isEmpty);
+  });
+
+  test('missing patches of added and removed files', () async {
+    final source = sourceOf(
+      {'new.toy': (null, _main.$2), 'old.toy': (_server.$1, null)},
+      dropPatch: {'new.toy', 'old.toy'},
+    );
+    final a = await analyzeChangeSet(source: source, analyzer: ToyAnalyzer());
+    expectValid(a);
+    expect(a.files.map((f) => (f.status, f.additions, f.deletions)), [
+      (FileStatus.added, 4, 0),
+      (FileStatus.removed, 0, 7),
+    ]);
+    expect(a.graph.blocks.keys, [
+      'new.toy#main',
+      'old.toy#Server',
+      'old.toy#Server.serve',
+      'old.toy#Server.handle',
+    ]);
+    expect(a.texts['new.toy']!.base, isNull);
+    expect(a.texts['old.toy']!.head, isNull);
+  });
+
+  test('no fallback when a side that exists was not read', () async {
+    final change = changeOf('m.toy', _main.$1, _main.$2);
+    final source = FakeSource(
+      [
+        FileChange(
+          path: 'm.toy',
+          status: FileStatus.modified,
+          additions: change.additions,
+          deletions: change.deletions,
+        ),
+      ],
+      {'head:m.toy': _main.$2},
+    );
+    final a = await analyzeChangeSet(source: source, analyzer: ToyAnalyzer());
+    expectValid(a);
+    expect(a.files.single.hunks, isEmpty);
+    expect(a.graph.blocks.keys, ['m.toy']);
+    expect(a.graph.blocks['m.toy']!.additions, 1);
+  });
+
+  test('an added empty file stays a whole-file block', () async {
+    final source = FakeSource(
+      [const FileChange(path: 'empty.toy', status: FileStatus.added)],
+      {'head:empty.toy': ''},
+    );
+    final a = await analyzeChangeSet(source: source, analyzer: ToyAnalyzer());
+    expectValid(a);
+    expect(a.files.single.hunks, isEmpty);
+    expect(a.graph.blocks.keys, ['empty.toy']);
+    expect(a.diffs['empty.toy']!.rows, isEmpty);
+  });
+
+  test('Rust-shaped symbols: the resolution table end to end', () {
+    // src/server.rs (head; base has the same definitions, other bodies):
+    //  1 impl Server {
+    //  2     fn new() -> Self { Server {} }
+    //  3     fn run(&self) {
+    //  4         self.handle();
+    //  5         util::parse();
+    //  6         Vec::new();
+    //  7         Self::new();
+    //  8     }
+    //  9     fn handle(&self) {}
+    // 10 }
+    const serverDefs = [
+      SymbolDef(
+        name: 'Server',
+        kind: SymbolKind.impl,
+        span: LineSpan(1, 10),
+        nameLine: 1,
+      ),
+      SymbolDef(
+        name: 'new',
+        kind: SymbolKind.method,
+        span: LineSpan(2, 2),
+        nameLine: 2,
+        scope: ['Server'],
+        qualifiedName: 'Server::new',
+      ),
+      SymbolDef(
+        name: 'run',
+        kind: SymbolKind.method,
+        span: LineSpan(3, 8),
+        nameLine: 3,
+        scope: ['Server'],
+        qualifiedName: 'Server::run',
+      ),
+      SymbolDef(
+        name: 'handle',
+        kind: SymbolKind.method,
+        span: LineSpan(9, 9),
+        nameLine: 9,
+        scope: ['Server'],
+        qualifiedName: 'Server::handle',
+      ),
+    ];
+    CallRef ref(
+      String name,
+      String receiver,
+      int line,
+      int column, {
+      bool viaPath = false,
+    }) => CallRef(
+      name: name,
+      receiver: receiver,
+      viaPath: viaPath,
+      line: line,
+      column: column,
+      endColumn: column + name.length,
+    );
+    final serverBase = [for (var i = 1; i <= 10; i++) 'line $i\n'].join();
+    final serverHead = serverBase
+        .replaceFirst('line 2\n', 'new\n')
+        .replaceFirst('line 4\n', 'calls\n')
+        .replaceFirst('line 9\n', 'handle\n');
+    const utilBase = 'fn parse() {\n}\n';
+    const utilHead = 'fn parse() {\n    x();\n}\n';
+    const utilDefs = [
+      SymbolDef(
+        name: 'parse',
+        kind: SymbolKind.function,
+        span: LineSpan(1, 3),
+        nameLine: 1,
+      ),
+    ];
+    final a = buildAnalysis(
+      info: info,
+      files: [
+        AnalyzedFile(
+          change: changeOf('src/server.rs', serverBase, serverHead),
+          baseText: serverBase,
+          headText: serverHead,
+          baseSymbols: const FileSymbols(
+            language: 'rust',
+            defs: serverDefs,
+            calls: [],
+          ),
+          headSymbols: FileSymbols(
+            language: 'rust',
+            defs: serverDefs,
+            calls: [
+              ref('handle', 'self', 4, 13),
+              ref('parse', 'util', 5, 14, viaPath: true),
+              ref('new', 'Vec', 6, 13, viaPath: true),
+              ref('new', 'Self', 7, 14, viaPath: true),
+            ],
+          ),
+        ),
+        AnalyzedFile(
+          change: changeOf('src/util.rs', utilBase, utilHead),
+          baseText: utilBase,
+          headText: utilHead,
+          baseSymbols: const FileSymbols(
+            language: 'rust',
+            defs: [
+              SymbolDef(
+                name: 'parse',
+                kind: SymbolKind.function,
+                span: LineSpan(1, 2),
+                nameLine: 1,
+              ),
+            ],
+            calls: [],
+          ),
+          headSymbols: const FileSymbols(
+            language: 'rust',
+            defs: utilDefs,
+            calls: [],
+          ),
+        ),
+      ],
+    );
+    expectValid(a);
+    expect(
+      a.graph.edges.map(
+        (e) =>
+            '${e.from} -> ${e.to} ${e.confidence.name} '
+            '${e.sites.map((s) => '${s.line}:${s.column}').join(',')}',
+      ),
+      [
+        'src/server.rs#Server::run -> src/server.rs#Server::handle resolved 4:13',
+        'src/server.rs#Server::run -> src/util.rs#parse resolved 5:14',
+        'src/server.rs#Server::run -> src/server.rs#Server::new resolved 7:14',
+      ],
+    );
+    expect(a.forest.callTrees.map((t) => t.blockId), [
+      'src/server.rs#Server::run',
+    ]);
   });
 
   test('binary files are not read; huge texts are not parsed', () async {

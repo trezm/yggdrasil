@@ -178,6 +178,63 @@ end
     ]);
   });
 
+  test('definitions nested in a callable take no part in pairing', () {
+    // `helper` moves from the top level into `outer`: at head it can own no
+    // line, so the base `helper` is removed and its lines go to `outer`.
+    final a = analyze({
+      'f.toy': (
+        src('''
+fn outer
+  a()
+end
+fn helper
+  h()
+end
+'''),
+        src('''
+fn outer
+  a()
+  fn helper
+    h()
+  end
+end
+'''),
+      ),
+    });
+    expect(blocksOf(a).map((b) => '${b.id} ${b.changeType.name}'), [
+      'f.toy#outer modified',
+      'f.toy#helper removed',
+    ]);
+    expect(a.graph.blocks['f.toy#helper']!.headSpan, isNull);
+  });
+
+  test('ordinals ignore definitions nested in a callable', () {
+    // The nested `dup` does not count, so the top-level one is ordinal 0.
+    final a = analyze({
+      'f.toy': (
+        src('''
+fn outer
+  fn dup
+  end
+end
+fn dup
+  a()
+end
+'''),
+        src('''
+fn outer
+  fn dup
+  end
+end
+fn dup
+  b()
+end
+'''),
+      ),
+    });
+    expect(blocksOf(a).map((b) => b.id), ['f.toy#dup']);
+  });
+
   test('definitions sharing a qualified name get ordinals', () {
     const base = '''
 fn dup

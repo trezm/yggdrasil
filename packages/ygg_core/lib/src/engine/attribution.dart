@@ -286,7 +286,36 @@ FileAttribution attributeFile(
 /// The attributable definitions of one side and a per-line owner table.
 final class _SideIndex {
   factory _SideIndex(FileSymbols? symbols) {
-    final defs = [...?symbols?.defs.where(isAttributable)];
+    final all = [...?symbols?.defs.where(isAttributable)];
+    // Outer before inner (start ascending, end descending), whatever order the
+    // analyzer listed them in.
+    final order = [for (var i = 0; i < all.length; i++) i]
+      ..sort((x, y) {
+        final a = all[x].span, b = all[y].span;
+        if (a.start != b.start) return a.start.compareTo(b.start);
+        if (a.end != b.end) return b.end.compareTo(a.end);
+        return x.compareTo(y);
+      });
+    // Definitions nested inside a callable can never own a line and take no
+    // part in pairing (§1.1): drop them. In this order, a definition lies
+    // inside an earlier callable iff it ends no later than the furthest
+    // reaching callable seen so far.
+    final keep = List<bool>.filled(all.length, false);
+    var callableEnd = 0;
+    for (final i in order) {
+      if (all[i].span.end <= callableEnd) continue;
+      keep[i] = true;
+      if (all[i].kind.isCallable) callableEnd = all[i].span.end;
+    }
+    final newIndex = List<int>.filled(all.length, -1);
+    final defs = <SymbolDef>[];
+    for (var i = 0; i < all.length; i++) {
+      if (keep[i]) {
+        newIndex[i] = defs.length;
+        defs.add(all[i]);
+      }
+    }
+
     final seen = <PairingKey, int>{};
     final ordinals = [
       for (final d in defs)
@@ -298,17 +327,11 @@ final class _SideIndex {
     }
     final callable = List<int>.filled(maxLine + 1, -1);
     final container = List<int>.filled(maxLine + 1, -1);
-    // Painted outer before inner (start ascending, end descending), so the
-    // first callable to claim a line is the outermost and the last container
-    // is the innermost, whatever order the analyzer listed them in.
-    final order = [for (var i = 0; i < defs.length; i++) i]
-      ..sort((x, y) {
-        final a = defs[x].span, b = defs[y].span;
-        if (a.start != b.start) return a.start.compareTo(b.start);
-        if (a.end != b.end) return b.end.compareTo(a.end);
-        return x.compareTo(y);
-      });
-    for (final i in order) {
+    // Painted outer before inner, so the last container to claim a line is
+    // the innermost one.
+    for (final o in order) {
+      final i = newIndex[o];
+      if (i < 0) continue;
       final d = defs[i];
       for (var l = d.span.start; l <= d.span.end; l++) {
         if (d.kind.isCallable) {

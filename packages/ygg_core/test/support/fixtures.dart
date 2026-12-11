@@ -123,21 +123,17 @@ void expectValid(ReviewAnalysis analysis) {
     expect(e.sites, isNotEmpty);
   }
 
-  // Every block has a diff showing its changed lines. A callable shows its
-  // whole head span, which can include added lines owned by an enclosing
-  // callable (a definition that moved into another one); otherwise the shown
-  // changes are exactly the block's own.
+  // Every block has a diff showing exactly its own changed lines, and no
+  // changed line is shown in two blocks.
   expect(analysis.diffs.keys.toSet(), blocks.keys.toSet());
+  final shown = <(String, DiffSide, int), String>{};
   for (final b in blocks.values) {
     final rows = analysis.diffs[b.id]!.rows;
     // A file without hunks has nothing to show; its counts are the host's.
     if (b.kind == BlockKind.file && rows.isEmpty) continue;
-    final added = rows.where((r) => r.kind == DiffRowKind.added).length;
     expect(
-      added,
-      b.kind == BlockKind.callable
-          ? greaterThanOrEqualTo(b.additions)
-          : b.additions,
+      rows.where((r) => r.kind == DiffRowKind.added).length,
+      b.additions,
       reason: '${b.id} added rows',
     );
     expect(
@@ -145,5 +141,11 @@ void expectValid(ReviewAnalysis analysis) {
       b.deletions,
       reason: '${b.id} removed rows',
     );
+    for (final r in rows.where((r) => r.kind != DiffRowKind.context)) {
+      if (r.kind == DiffRowKind.gap) continue;
+      final other = shown[(b.path, r.side, r.line!)];
+      expect(other, isNull, reason: '$r shown in ${b.id} and $other');
+      shown[(b.path, r.side, r.line!)] = b.id;
+    }
   }
 }
