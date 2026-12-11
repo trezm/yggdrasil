@@ -1,0 +1,162 @@
+# Yggdrasil
+
+A desktop app for reviewing large pull requests as **call trees** instead of a
+flat list of files.
+
+A substantial change usually boils down to a handful of call trees: an entry
+point changed, it calls helpers that also changed, and so on. Yggdrasil parses
+the changed files with tree-sitter, turns every changed function into a node,
+links the nodes by the calls between them and shows the result as a forest.
+You read a change top-down, the way it executes, and comment and submit a
+review just like on GitHub.
+
+```
+CALL TREES
+├─ ƒ Server::handle_request      src/server.rs:41     +18 −6
+│  ├─ ƒ Router::resolve          src/router.rs:88     +9  −2
+│  │  └─ ƒ parse_path            src/router.rs:140    +12        [new]
+│  └─ ƒ Response::not_found      src/response.rs:17   +4  −1
+TESTS
+├─ ƒ tests::resolves_nested      src/router.rs:201    +14        [new]
+│  └─ ƒ Router::resolve          ↗ shown above
+TYPES & DECLARATIONS
+├─ ◇ type Route                  src/router.rs:12     +3
+OTHER CHANGES
+└─ ▤ Cargo.toml                                       +1  −1
+```
+
+- Every changed line belongs to exactly one node, so walking the forest
+  reviews the whole change.
+- A function that is reached from several places is expanded once; the other
+  places link to it.
+- Test code gets its own section, so production entry points come first.
+- Edges that rest on a guess rather than on solid evidence are marked `?`.
+
+Languages: Rust, Python, JavaScript, TypeScript, TSX, Go and Dart. Files in
+other languages (and docs, config, binaries) are still shown, as plain diffs.
+
+## Requirements
+
+- Flutter 3.50 / Dart 3.14 or newer (the build uses Dart build hooks).
+- `git` on `PATH`, and a C compiler (clang, gcc or MSVC): the tree-sitter
+  runtime and grammars are compiled on the first build. Their sources are not
+  vendored; the build fetches pinned, verified commits into
+  `packages/ygg_treesitter/third_party/` (about 40 MB, needs network access
+  once).
+- Linux: `libgtk-3-dev` and `libsecret-1-dev`.
+- Optional: the [GitHub CLI](https://cli.github.com) (`gh`), signed in. The
+  app then needs no sign-in of its own.
+
+## Run
+
+```sh
+cd app
+flutter run -d linux            # or macos / windows
+flutter build linux --release   # build/linux/x64/release/bundle/yggdrasil
+```
+
+```
+yggdrasil                                   home screen
+yggdrasil <pr-url | owner/repo#n>           review a pull request
+yggdrasil <pr-url> --repo <clone>           …reading files from a local clone
+yggdrasil --repo <path> [--base <rev>] [--head <rev>]
+                                            review a local range
+yggdrasil --sample                          built-in demo review
+```
+
+With a local clone the file contents come from git instead of the GitHub API,
+which is faster and avoids rate limits on big pull requests.
+
+### Signing in to GitHub
+
+Local ranges need no account. For pull requests the app looks for a token in
+this order:
+
+1. a sign-in saved earlier in the system keyring,
+2. the GitHub CLI (`gh auth token`),
+3. what you choose in the sign-in dialog: the GitHub CLI, a personal access
+   token, or the OAuth device flow ("sign in with browser").
+
+The device flow needs the client id of a GitHub OAuth app with device flow
+enabled; pass yours at build time:
+
+```sh
+flutter build linux --release --dart-define=YGG_GITHUB_CLIENT_ID=<client id>
+```
+
+Without it, the dialog offers the other two ways. Reading a pull request and
+submitting a review need the `repo` scope (classic tokens) or "Pull requests:
+read and write" (fine-grained tokens).
+
+### Reviewing
+
+- The left pane is the forest; the right pane shows the selected node's diff:
+  for a function, the whole function with the removed lines interleaved.
+- Click a line number (drag for a range) to comment, exactly on the lines
+  GitHub accepts comments on. Comments are drafts until you submit the review
+  as a comment, an approval or a change request. Existing review threads are
+  shown in place and can be answered.
+- Mark nodes as viewed; the mark is dropped automatically if that node's diff
+  changes when the pull request is updated. Drafts and viewed marks are saved
+  locally and survive restarts.
+
+## Command line
+
+The same analysis as text or JSON, useful for scripts and for checking what
+the app will show:
+
+```sh
+cd packages/ygg_cli
+dart run bin/ygg.dart tree --repo ~/src/project main feature   # local range
+dart run bin/ygg.dart tree --pr owner/repo#123 --edges --stats
+dart run bin/ygg.dart tree --json                              # machine-readable
+```
+
+## How it works
+
+1. **Change set.** Base is the merge base, so the diff matches GitHub's.
+   Sources: the GitHub API, a local clone of the pull request, or a local git
+   range.
+2. **Parse** the base and head versions of every changed file with
+   tree-sitter. One query per language yields definitions, calls, local
+   variable bindings with their declared types, and supertypes.
+3. **Attribute** every changed line to one block: the outermost function that
+   contains it, else the innermost type/impl/module, else a top-level
+   declaration, else the file.
+4. **Resolve calls** between changed functions by name plus evidence: declared
+   types of receivers, supertypes, scopes, module names, and naming
+   conventions. There is no type checker, so an edge is either *resolved*
+   (solid evidence, one target) or *ambiguous* (marked `?`).
+5. **Build the forest**: strongly connected components, roots ordered by the
+   size of their tree, every block expanded once.
+
+The full design, including the resolution table, is in
+[docs/DESIGN.md](docs/DESIGN.md).
+
+## Repository layout
+
+| Path | What |
+|---|---|
+| `app/` | Flutter desktop app (Linux, macOS, Windows) |
+| `packages/ygg_core/` | Pure-Dart model and analysis engine |
+| `packages/ygg_treesitter/` | tree-sitter runtime and grammars via a build hook, symbol and highlight queries |
+| `packages/ygg_sources/` | GitHub REST client, sign-in, local git |
+| `packages/ygg_cli/` | `ygg` command-line tool |
+| `docs/DESIGN.md` | Design and trade-offs |
+
+Each package has its own tests: `dart test` in the packages, `flutter test` in
+`app/`.
+
+## Limitations
+
+- Resolution is syntactic. Calls through values whose type is not declared
+  and whose name says nothing (`x.run()`), dynamic dispatch, re-exports and
+  callbacks passed by name can be missed; the callee then shows up as its own
+  root rather than under its caller. It is still in the forest and still
+  reviewed.
+- Only changed files are parsed. A changed function that is reached only
+  through an unchanged intermediary is a separate root.
+- GitHub only: github.com pull requests via the REST API. Resolving review
+  threads and suggestions are not supported.
+- macOS and Windows builds are set up but have only been built and run on
+  Linux so far.

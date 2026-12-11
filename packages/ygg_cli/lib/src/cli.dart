@@ -24,8 +24,8 @@ final class CliFailure implements Exception {
 
 /// The `ygg` command with its environment.
 final class YggCli {
-  /// [environment] is consulted for `NO_COLOR`, `GH_TOKEN` and
-  /// `GITHUB_TOKEN`; [runner] runs `git` and `gh`; [httpClient] creates the
+  /// [environment] is consulted for `NO_COLOR` and the token variables
+  /// ([tokenVariables]); [runner] runs `git` and `gh`; [httpClient] creates the
   /// client for the GitHub API (closed after use); [analyzer] creates the
   /// syntax analyzer (a [TreeSitterAnalyzer] by default, disposed after use).
   YggCli({
@@ -169,17 +169,20 @@ final class YggCli {
     return repo;
   }
 
-  /// `$GH_TOKEN`, else `$GITHUB_TOKEN`, else `gh auth token`.
+  /// The token for [host], following gh's rule so that a token is never sent
+  /// to a host it was not meant for: [tokenVariables] for [host] in order,
+  /// else `gh auth token --hostname <host>`.
   Future<String> _token(String host) async {
-    for (final name in ['GH_TOKEN', 'GITHUB_TOKEN']) {
+    final names = tokenVariables(host);
+    for (final name in names) {
       final value = environment[name]?.trim();
       if (value != null && value.isNotEmpty) return value;
     }
     final token = await GhCli(runner: runner).token(host: host);
     if (token != null) return token;
     throw CliFailure(
-      'No GitHub token for $host: set GH_TOKEN or GITHUB_TOKEN, or log in '
-      'with `gh auth login`.',
+      'No GitHub token for $host: set ${names.join(' or ')}, or log in '
+      'with `gh auth login --hostname $host`.',
     );
   }
 
@@ -189,4 +192,15 @@ final class YggCli {
         ? e.message
         : '${e.message}: $stderr';
   }
+}
+
+/// The environment variables that may hold the token for [host], as gh reads
+/// them: `GH_TOKEN` and `GITHUB_TOKEN` only for github.com and GitHub
+/// Enterprise Cloud (`*.ghe.com`); `GH_ENTERPRISE_TOKEN` and
+/// `GITHUB_ENTERPRISE_TOKEN` for every other host.
+List<String> tokenVariables(String host) {
+  final h = host.toLowerCase();
+  return h == 'github.com' || h.endsWith('.ghe.com')
+      ? const ['GH_TOKEN', 'GITHUB_TOKEN']
+      : const ['GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN'];
 }

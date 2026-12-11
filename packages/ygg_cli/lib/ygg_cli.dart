@@ -2,7 +2,7 @@
 /// (two local revisions or a GitHub pull request) as text or JSON.
 library;
 
-export 'src/cli.dart' show CliFailure, YggCli;
+export 'src/cli.dart' show CliFailure, YggCli, tokenVariables;
 export 'src/json_renderer.dart' show analysisToJson, renderJson;
 export 'src/options.dart'
     show
