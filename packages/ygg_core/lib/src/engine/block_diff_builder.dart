@@ -59,6 +59,47 @@ final class FileRows {
 
   final List<FileRow> rows;
 
+  /// Indices of the rows with a head line, in order (so by head line).
+  late final List<int> _headRows = [
+    for (var i = 0; i < rows.length; i++)
+      if (rows[i].row.headLine != null) i,
+  ];
+
+  /// Indices of the rows with a base line, in order (so by base line).
+  late final List<int> _baseRows = [
+    for (var i = 0; i < rows.length; i++)
+      if (rows[i].row.baseLine != null) i,
+  ];
+
+  /// Indices of the owned rows, in order, per owning block id.
+  late final Map<String, List<int>> _owned = () {
+    final owned = <String, List<int>>{};
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].owner case final owner?) (owned[owner] ??= []).add(i);
+    }
+    return owned;
+  }();
+
+  /// Indices of the rows whose line on [side] is inside [span], in order.
+  Iterable<int> _inSpan(DiffSide side, LineSpan span) sync* {
+    final index = side == DiffSide.head ? _headRows : _baseRows;
+    int lineAt(int k) => side == DiffSide.head
+        ? rows[index[k]].row.headLine!
+        : rows[index[k]].row.baseLine!;
+    var lo = 0, hi = index.length;
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      if (lineAt(mid) < span.start) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    for (var k = lo; k < index.length && lineAt(k) <= span.end; k++) {
+      yield index[k];
+    }
+  }
+
   /// The rows, or null when [head] is given and disagrees with the hunks.
   static List<FileRow>? _build(
     FileChange change,
@@ -150,40 +191,35 @@ BlockDiff buildBlockDiff(ChangeBlock block, FileRows file) {
   switch (block.kind) {
     case BlockKind.callable:
       final head = block.headSpan;
-      final base = block.baseSpan;
-      for (var i = 0; i < rows.length; i++) {
-        final r = rows[i];
-        final bool take;
-        if (head != null) {
-          take =
-              (r.row.headLine != null && head.contains(r.row.headLine!)) ||
-              (r.row.kind == DiffRowKind.removed && r.owner == block.id);
-        } else {
-          // Added rows have no base line, so this is removed and context
-          // rows inside the base span.
-          take = r.row.baseLine != null && base!.contains(r.row.baseLine!);
-        }
-        if (take) selected.add(i);
+      if (head != null) {
+        selected
+          ..addAll(file._inSpan(DiffSide.head, head))
+          ..addAll([
+            for (final i in file._owned[block.id] ?? const <int>[])
+              if (rows[i].row.kind == DiffRowKind.removed) i,
+          ])
+          ..sort();
+      } else {
+        // Added rows have no base line, so this is removed and context
+        // rows inside the base span.
+        selected.addAll(file._inSpan(DiffSide.base, block.baseSpan!));
       }
     case BlockKind.container || BlockKind.fileScope:
-      final take = List<bool>.filled(rows.length, false);
-      for (var i = 0; i < rows.length; i++) {
-        if (rows[i].owner != block.id) continue;
-        take[i] = true;
+      final take = <int>{};
+      for (final i in file._owned[block.id] ?? const <int>[]) {
+        take.add(i);
         for (var d = 1; d <= blockContextLines; d++) {
           for (final j in [i - d, i + d]) {
             if (j >= 0 &&
                 j < rows.length &&
                 rows[j].segment == rows[i].segment &&
                 rows[j].row.kind == DiffRowKind.context) {
-              take[j] = true;
+              take.add(j);
             }
           }
         }
       }
-      for (var i = 0; i < rows.length; i++) {
-        if (take[i]) selected.add(i);
-      }
+      selected.addAll(take.toList()..sort());
     case BlockKind.file:
       for (var i = 0; i < rows.length; i++) {
         if (rows[i].row.inHunk) selected.add(i);

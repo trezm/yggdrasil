@@ -70,32 +70,37 @@ List<CallEdge> resolveCalls({
   void collect(FileCalls file, DiffSide side) {
     final symbols = file.on(side);
     if (symbols == null) return;
-    final fileLevel = [
-      if (file.inCallable case final inCallable?)
-        for (final b in symbols.bindings)
-          if (!inCallable(side, b.line)) b,
-    ];
+    // One pass over the bindings and one over the definitions per file and
+    // side; a caller's scope is then a lookup.
+    final localsByOwner = <String, List<LocalBinding>>{};
+    final fileLevel = <LocalBinding>[];
+    for (final b in symbols.bindings) {
+      final inCallable = file.inCallable?.call(side, b.line);
+      if (inCallable == false) {
+        fileLevel.add(b);
+      } else if (file.ownerOf(side, b.line) case final owner?) {
+        (localsByOwner[owner] ??= []).add(b);
+      }
+    }
+    final fileTypes = bindingTypes(fileLevel);
+    final nestedByOwner = <String, Set<String>>{};
+    for (final d in symbols.defs) {
+      if (!d.kind.isCallable) continue;
+      final owner = byId[file.ownerOf(side, d.span.start)];
+      if (owner == null || owner.kind != BlockKind.callable) continue;
+      final span = side == DiffSide.head ? owner.headSpan : owner.baseSpan;
+      if (span != null && span.containsSpan(d.span) && d.span != span) {
+        (nestedByOwner[owner.id] ??= {}).add(d.name);
+      }
+    }
     final scopes = <String, CallerScope>{};
     CallerScope scopeOf(ChangeBlock caller) => scopes.putIfAbsent(
       caller.id,
-      () {
-        final span = side == DiffSide.head ? caller.headSpan : caller.baseSpan;
-        return CallerScope(
-          locals: [
-            for (final b in symbols.bindings)
-              if (file.ownerOf(side, b.line) == caller.id) b,
-          ],
-          fileLevel: fileLevel,
-          nestedFunctions: {
-            if (span != null)
-              for (final d in symbols.defs)
-                if (d.kind.isCallable &&
-                    span.containsSpan(d.span) &&
-                    d.span != span)
-                  d.name,
-          },
-        );
-      },
+      () => CallerScope(
+        locals: localsByOwner[caller.id] ?? const [],
+        fileTypes: fileTypes,
+        nestedFunctions: nestedByOwner[caller.id] ?? const {},
+      ),
     );
 
     for (final call in symbols.calls) {

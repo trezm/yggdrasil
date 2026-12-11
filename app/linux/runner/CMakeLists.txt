@@ -21,6 +21,13 @@ add_definitions(-DAPPLICATION_ID="${APPLICATION_ID}")
 
 # Add dependency libraries. Add any application-specific dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter)
+# libflutter_linux_gtk.so exports its own _Unwind_* symbols. When it precedes
+# libgcc_s in symbol lookup, a C++ exception thrown in a plugin (e.g.
+# flutter_secure_storage when no Secret Service is running) cannot reach its
+# catch block and aborts the process. Linking libgcc_s first makes the system
+# unwinder win, so plugins report such errors to Dart instead.
+target_link_options(${BINARY_NAME} PRIVATE
+  "LINKER:--push-state,--no-as-needed,-lgcc_s,--pop-state")
 target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::GTK)
 
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")

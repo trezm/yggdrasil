@@ -74,15 +74,44 @@ final class TypeIndex {
   bool isInterface(String name) => _interfaces.contains(name);
 }
 
+/// Declared types by binding name; null for a name whose type is unknown.
+typedef BindingTypes = Map<String, List<String>?>;
+
+/// The declared types of [bindings] by name. A name is only present when one
+/// of its bindings declares a type, and maps to null when its bindings
+/// declare different types.
+BindingTypes bindingTypes(Iterable<LocalBinding> bindings) {
+  final types = <String, List<String>?>{};
+  final conflicting = <String>{};
+  for (final b in bindings) {
+    if (b.types.isEmpty || conflicting.contains(b.name)) continue;
+    final known = types[b.name];
+    if (known == null) {
+      types[b.name] = b.types;
+    } else if (!_sameList(known, b.types)) {
+      conflicting.add(b.name);
+      types[b.name] = null;
+    }
+  }
+  return types;
+}
+
 /// What the caller `P` binds: its own parameters and locals, the file-level
 /// variables of its file, and the names of functions defined inside it.
+///
+/// A parameter or local of `P` shadows a file-level binding of the same
+/// name: the type of a name `P` binds comes from `P`'s own bindings only.
 final class CallerScope {
+  /// [fileTypes], when given, replaces [fileLevel] with its precomputed
+  /// [bindingTypes], so that callers of one file can share it.
   CallerScope({
     Iterable<LocalBinding> locals = const [],
     Iterable<LocalBinding> fileLevel = const [],
+    BindingTypes? fileTypes,
     this.nestedFunctions = const {},
   }) : _locals = {for (final b in locals) b.name},
-       _types = _typesByName([...locals, ...fileLevel]);
+       _localTypes = bindingTypes(locals),
+       _fileTypes = fileTypes ?? bindingTypes(fileLevel);
 
   /// A caller that binds nothing.
   static final empty = CallerScope();
@@ -91,31 +120,18 @@ final class CallerScope {
   final Set<String> nestedFunctions;
 
   final Set<String> _locals;
-  final Map<String, List<String>?> _types;
+  final BindingTypes _localTypes;
+  final BindingTypes _fileTypes;
 
   /// Whether [name] is a parameter or local of `P`.
   bool isLocal(String name) => _locals.contains(name);
 
   /// The declared types of [name] (outermost first) when it is bound, visible
   /// to `P` and its type is known: null when unbound, untyped, or bound
-  /// several times with different types.
-  List<String>? typesOf(String name) => _types[name];
-
-  static Map<String, List<String>?> _typesByName(List<LocalBinding> all) {
-    final types = <String, List<String>?>{};
-    final conflicting = <String>{};
-    for (final b in all) {
-      if (b.types.isEmpty) continue;
-      final known = types[b.name];
-      if (known == null) {
-        if (!conflicting.contains(b.name)) types[b.name] = b.types;
-      } else if (!_sameList(known, b.types)) {
-        conflicting.add(b.name);
-        types[b.name] = null;
-      }
-    }
-    return types;
-  }
+  /// several times with different types. A name `P` binds itself takes its
+  /// type from `P`'s bindings only.
+  List<String>? typesOf(String name) =>
+      _locals.contains(name) ? _localTypes[name] : _fileTypes[name];
 }
 
 bool _sameList(List<String> a, List<String> b) {
@@ -318,9 +334,13 @@ bool hasNameAffinity(String receiver, String type) {
 }
 
 /// Whether a method name is distinctive enough to link on its own (row 24):
-/// two or more words and not a [protocolMethods] name.
+/// two or more alphabetic words (digit runs do not count: `sha256`, `utf8`)
+/// and not a [protocolMethods] name.
 bool isDistinctiveName(String name) =>
-    splitWords(name).length >= 2 && !protocolMethods.contains(name);
+    splitWords(name).where((w) => _alphabetic.hasMatch(w)).length >= 2 &&
+    !protocolMethods.contains(name);
+
+final _alphabetic = RegExp(r'^[a-z]+$');
 
 String _fold(String name) => name.toLowerCase().replaceAll('_', '');
 
