@@ -179,9 +179,9 @@ Each package has its own tests: `dart test` in the packages, `flutter test` in
 
 Call resolution is syntactic: there is no type checker behind it. It was
 measured on 15 commit ranges of five open-source projects (Rust, Go, Python,
-JavaScript, TypeScript) by reading edges against the source. On the current
-version all 203 resolved edges that were read are correct, and 60 of 63
-ambiguous (`?`) edges are. The resolver prefers leaving an edge out, or
+JavaScript, TypeScript) by reading edges against the source. In the last
+measurement all 203 resolved edges that were read were correct, and 60 of 63
+ambiguous (`?`) edges were. The resolver prefers leaving an edge out, or
 marking it `?`, over drawing a wrong one. What that costs:
 
 - A call on a value whose type is not declared and whose name says nothing

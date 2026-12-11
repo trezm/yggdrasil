@@ -299,10 +299,12 @@ mistake made along the way: grading a near import match as plausible linked
 made every `test("string", …)` a target of `z.string()`. Hence near is weak,
 test cases are never candidates, and unexported definitions are out of reach.
 
-On the final version, 203 resolved edges read against the source in the 15
-ranges were all correct (173 carried over from earlier rounds, 30 drawn at
+In the last measurement, 203 resolved edges read against the source in the
+15 ranges were all correct (173 carried over from earlier rounds, 30 drawn at
 random), and of 63 ambiguous edges 60 were correct, 2 trivially so and 1
-wrong. What remains is mostly under-grading: a name re-exported by a package
+wrong. (The Rust macro rule above was added afterwards; it changed one range
+only, adding 26 guessed edges and making 14 guessed ones firm, all to macros
+the measurement had already listed as the correct targets.) What remains is mostly under-grading: a name re-exported by a package
 (`from flask import Flask`, defined in `flask/app.py`) is only a near match,
 so those correct edges are drawn as guesses. Following re-exports through the
 file that makes them would settle both that and the remaining false
