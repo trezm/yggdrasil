@@ -7,6 +7,11 @@ import 'support/temp_repo.dart';
 String _lines(String prefix, int count) =>
     [for (var i = 1; i <= count; i++) '$prefix line $i\n'].join();
 
+const _algBase = 'a\nb\nc\na\nb\nb\na\n';
+const _algHead = 'c\nb\na\nb\na\nc\n';
+const _blocksBase = '{\n  a\n}\n{\n  b\n}\n';
+const _blocksHead = '{\n  a\n}\n{\n  n\n}\n{\n  b\n}\n';
+
 void main() {
   late GitSandbox sandbox;
   late String repo;
@@ -21,6 +26,10 @@ void main() {
     await sandbox.write('repo', 'old_name.dart', _lines('renamed', 30));
     await sandbox.write('repo', 'bin.dat', [1, 2, 0, 3, 4]);
     await sandbox.write('repo', 'big.txt', 'x\n');
+    // Fixtures on which git's diff algorithms and the indent heuristic
+    // disagree (see the user-configuration test).
+    await sandbox.write('repo', 'alg.txt', _algBase);
+    await sandbox.write('repo', 'blocks.txt', _blocksBase);
     mergeBase = await sandbox.commit('repo', 'Initial');
 
     await sandbox.git('repo', ['checkout', '-q', '-b', 'feature']);
@@ -39,6 +48,8 @@ void main() {
     await sandbox.write('repo', 'a b/ü#.txt', 'grüße\n');
     await sandbox.write('repo', 'bin.dat', [1, 2, 0, 3, 5]);
     await sandbox.write('repo', 'big.txt', 'y' * (2 * 1024 * 1024 + 1));
+    await sandbox.write('repo', 'alg.txt', _algHead);
+    await sandbox.write('repo', 'blocks.txt', _blocksHead);
     featureHead = await sandbox.commit('repo', 'Feature work');
 
     // The base branch advances after the branch point; its changes must not
@@ -95,6 +106,8 @@ void main() {
           'a b/ü#.txt',
           'bin.dat',
           'big.txt',
+          'alg.txt',
+          'blocks.txt',
         ]),
       );
       expect(files.containsKey('main_only.txt'), isFalse);
@@ -165,7 +178,7 @@ void main() {
     final info = await source(base: mergeBase, head: featureHead).info();
     expect(info.baseSha, mergeBase);
     final files = await source(base: 'main~1', head: 'feature').files();
-    expect(files, hasLength(6));
+    expect(files, hasLength(8));
   });
 
   test('invalid rev → GitException', () async {
@@ -232,6 +245,8 @@ void main() {
       ['diff.external', 'false'],
       ['diff.context', '10'],
       ['diff.suppressBlankEmpty', 'true'],
+      ['diff.algorithm', 'histogram'],
+      ['diff.indentHeuristic', 'false'],
     ]) {
       await sandbox.git('repo', ['config', ...setting]);
     }
@@ -239,6 +254,34 @@ void main() {
     expect(files['lib/new name.dart']!.status, FileStatus.renamed);
     expect(files['a b/ü#.txt']!.hunks, hasLength(1));
     expect(files['a.txt']!.hunks.single.lines, hasLength(8));
+    // Myers output, as GitHub computes it; histogram yields
+    // `-a -b  c -a -b  b  a +b +a +c`.
+    expect(files['alg.txt']!.hunks.single.lines.map((l) => '$l'), [
+      '-a',
+      '-b',
+      ' c',
+      '-a',
+      ' b',
+      '+a',
+      ' b',
+      ' a',
+      '+c',
+    ]);
+    // With the indent heuristic the inserted block is a whole `{ … }`;
+    // without it, the hunk starts one line later and splits the braces.
+    final blocks = files['blocks.txt']!.hunks.single;
+    expect(blocks.baseStart, 1);
+    expect(blocks.lines.map((l) => '$l'), [
+      ' {',
+      '   a',
+      ' }',
+      '+{',
+      '+  n',
+      '+}',
+      ' {',
+      '   b',
+      ' }',
+    ]);
   });
 
   test('GitCli passes stable config and reports failures', () async {

@@ -23,6 +23,10 @@ final class GitTreeReader {
       'diff',
       '-M',
       '--unified=3',
+      // GitHub's hunks decide which lines accept review comments, so the
+      // user's `diff.algorithm` / `diff.indentHeuristic` must not apply.
+      '--diff-algorithm=myers',
+      '--indent-heuristic',
       '--inter-hunk-context=0',
       '--no-color',
       '--no-ext-diff',

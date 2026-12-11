@@ -9,8 +9,8 @@ import 'support/mock_github.dart';
 
 const _api = 'https://api.github.com/repos/acme/rocket';
 final _baseTip = 'b' * 40;
-final _mergeBase = 'm' * 40;
-final _head = 'h' * 40;
+final _mergeBase = 'c' * 40;
+final _head = 'e' * 40;
 const _ref = PullRequestRef(owner: 'acme', repo: 'rocket', number: 7);
 
 /// A pull request from a fork (`head.repo` differs from `base.repo`).
@@ -129,6 +129,63 @@ void main() {
         _ref,
       );
       expect((await source.info()).state, 'closed');
+    });
+    group('rejects SHAs that are not full hex object ids', () {
+      const bad = [
+        '--output=/home/u/.bashrc',
+        'HEAD',
+        'main',
+        'abc123',
+        'ABCDEFABCDEFABCDEFABCDEFABCDEFABCDEFABCD',
+        'gggggggggggggggggggggggggggggggggggggggg',
+        '0123456789012345678901234567890123456789 ',
+      ];
+      for (final sha in bad) {
+        for (final field in ['base', 'head', 'merge_base']) {
+          test('$field = "$sha"', () async {
+            final pull = _pull();
+            final base = field == 'base' ? sha : _baseTip;
+            final head = field == 'head' ? sha : _head;
+            (pull['base']! as Map<String, Object?>)['sha'] = base;
+            (pull['head']! as Map<String, Object?>)['sha'] = head;
+            final gh = FakeGitHub({
+              'GET $_api/pulls/7': (_) => json(pull),
+              'GET $_api/compare/${Uri.encodeComponent(base)}...'
+                  '${Uri.encodeComponent(head)}?per_page=1': (_) => json({
+                'merge_base_commit': {
+                  'sha': field == 'merge_base' ? sha : _mergeBase,
+                },
+              }),
+            });
+            await expectLater(
+              GitHubChangeSource(gh.api(), _ref).info(),
+              throwsA(
+                isA<GitHubException>().having(
+                  (e) => e.message,
+                  'message',
+                  contains('not a commit id'),
+                ),
+              ),
+            );
+          });
+        }
+      }
+
+      test('accepts SHA-256 object ids', () async {
+        final pull = _pull();
+        final sha256 = 'a' * 64;
+        (pull['head']! as Map<String, Object?>)['sha'] = sha256;
+        final gh = FakeGitHub({
+          'GET $_api/pulls/7': (_) => json(pull),
+          'GET $_api/compare/$_baseTip...$sha256?per_page=1': (_) => json({
+            'merge_base_commit': {'sha': _mergeBase},
+          }),
+        });
+        expect(
+          (await GitHubChangeSource(gh.api(), _ref).info()).headSha,
+          sha256,
+        );
+      });
     });
   });
 

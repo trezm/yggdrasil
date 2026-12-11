@@ -248,6 +248,64 @@ void main() {
       expect(await sandbox.git('clone', ['cat-file', '-t', side]), 'commit');
     });
 
+    test(
+      'fetchPullRequest rejects arguments that git could read as options',
+      () async {
+        final remote = (await GitHubRemote.detect(
+          clone,
+          environment: sandbox.environment,
+        ))!;
+        for (final sha in [
+          '--upload-pack=touch /tmp/x',
+          'HEAD',
+          'abc',
+          'A' * 40,
+        ]) {
+          await expectLater(
+            fetchPullRequest(
+              clone,
+              remote,
+              7,
+              sha,
+              environment: sandbox.environment,
+            ),
+            throwsArgumentError,
+            reason: sha,
+          );
+        }
+        await expectLater(
+          fetchPullRequest(
+            clone,
+            const GitHubRemote(
+              name: '--upload-pack=touch /tmp/x',
+              host: 'github.com',
+              owner: 'acme',
+              repo: 'rocket',
+            ),
+            7,
+            mergeBase,
+            environment: sandbox.environment,
+          ),
+          throwsArgumentError,
+        );
+        await expectLater(
+          fetchPullRequest(
+            clone,
+            remote,
+            0,
+            mergeBase,
+            environment: sandbox.environment,
+          ),
+          throwsArgumentError,
+        );
+        expect(
+          await sandbox.git('clone', ['for-each-ref', 'refs/yggdrasil/']),
+          isEmpty,
+          reason: 'nothing was fetched',
+        );
+      },
+    );
+
     test('fetchPullRequest fails for an unknown pull request', () async {
       final remote = (await GitHubRemote.detect(
         clone,

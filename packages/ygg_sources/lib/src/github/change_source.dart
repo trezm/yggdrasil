@@ -5,6 +5,7 @@ import 'package:ygg_core/diff.dart';
 import 'package:ygg_core/model.dart';
 
 import '../memo.dart';
+import '../object_id.dart';
 import '../text_content.dart';
 import 'api.dart';
 import 'exceptions.dart';
@@ -69,6 +70,19 @@ class GitHubChangeSource implements ChangeSource {
       'comparison',
     );
     final mergeBase = compare.object('merge_base_commit').string('sha');
+    // These SHAs end up as git arguments in ClonedPullRequestSource; an
+    // untrusted host must not be able to smuggle options or rev expressions.
+    for (final (name, sha) in [
+      ('base.sha', baseTip),
+      ('head.sha', headSha),
+      ('merge_base_commit.sha', mergeBase),
+    ]) {
+      if (!isObjectId(sha)) {
+        throw GitHubException(
+          message: 'Unexpected response from GitHub: $name is not a commit id',
+        );
+      }
+    }
     final headLabel = head.optString('label');
     return ChangeSetInfo(
       title: pr.string('title'),

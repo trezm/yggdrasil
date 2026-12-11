@@ -30,12 +30,16 @@ final class GitSandbox {
   final Map<String, String> environment;
 
   /// Runs git in [dir] (relative to [root]) and returns trimmed stdout.
-  Future<String> git(String dir, List<String> args) async {
+  Future<String> git(
+    String dir,
+    List<String> args, {
+    Map<String, String> extraEnvironment = const {},
+  }) async {
     final result = await Process.run(
       'git',
       args,
       workingDirectory: p.join(root, dir),
-      environment: environment,
+      environment: {...environment, ...extraEnvironment},
       stdoutEncoding: utf8,
       stderrEncoding: utf8,
     );
@@ -66,10 +70,19 @@ final class GitSandbox {
     }
   }
 
-  /// Stages everything and commits; returns the new commit's SHA.
-  Future<String> commit(String dir, String message) async {
+  /// Stages everything and commits (at [date], if given); returns the new
+  /// commit's SHA.
+  Future<String> commit(String dir, String message, {DateTime? date}) async {
     await git(dir, ['add', '-A']);
-    await git(dir, ['commit', '-q', '-m', message]);
+    final stamp = date?.toUtc().toIso8601String();
+    await git(
+      dir,
+      ['commit', '-q', '-m', message],
+      extraEnvironment: {
+        'GIT_AUTHOR_DATE': ?stamp,
+        'GIT_COMMITTER_DATE': ?stamp,
+      },
+    );
     return git(dir, ['rev-parse', 'HEAD']);
   }
 }

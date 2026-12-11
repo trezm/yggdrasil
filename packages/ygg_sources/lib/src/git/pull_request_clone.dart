@@ -6,6 +6,7 @@ import 'package:ygg_core/model.dart';
 import '../github/api.dart';
 import '../github/change_source.dart';
 import '../memo.dart';
+import '../object_id.dart';
 import '../process_runner.dart';
 import 'git_cli.dart';
 import 'local_change_source.dart';
@@ -116,6 +117,9 @@ String pullRequestRef(int number) => 'refs/yggdrasil/pr/$number';
 /// Fetches `pull/<number>/head` from [remote] into `refs/yggdrasil/pr/<n>`
 /// and makes sure the commit [baseSha] is present, fetching it by SHA if
 /// necessary. Returns the SHA of the fetched head.
+///
+/// Throws [ArgumentError] when [baseSha] is not a full hexadecimal object id,
+/// [number] is not positive, or the remote name could be read as an option.
 Future<String> fetchPullRequest(
   String repoPath,
   GitHubRemote remote,
@@ -124,6 +128,15 @@ Future<String> fetchPullRequest(
   ProcessRunner runner = runProcess,
   Map<String, String> environment = const {},
 }) async {
+  if (!isObjectId(baseSha)) {
+    throw ArgumentError.value(baseSha, 'baseSha', 'is not a full object id');
+  }
+  if (number < 1) {
+    throw ArgumentError.value(number, 'number', 'must be positive');
+  }
+  if (remote.name.isEmpty || remote.name.startsWith('-')) {
+    throw ArgumentError.value(remote.name, 'remote', 'is not a remote name');
+  }
   final git = GitCli(repoPath, runner: runner, environment: environment);
   final target = pullRequestRef(number);
   await git.run([
