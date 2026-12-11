@@ -73,9 +73,15 @@ than `P`. Each candidate `T` is graded:
 | same | method of another type (inheritance, traits) | weak |
 | same | free function | rejected |
 | `X.f()` / `X::f()` where the last segment of the receiver equals `T`'s innermost scope name | | strong |
-| `m.f()` / `m::f()` where the last segment equals the file stem of `T` (module-qualified) and `T` is a free function | | strong |
+| `m.f()` / `m::f()` where the last segment equals a module name of `T` and `T` is a free function | | strong |
+| `v.f()` where the receiver's last segment, lower-cased and with `_` removed, equals `T`'s innermost scope name treated the same way (`parser.parse()` → `Parser::parse`, `self.http_client.get()` → `HttpClient::get`) | | plausible |
 | any other receiver (a value of unknown type) | method | weak |
 | any other receiver | free function | rejected |
+
+"Last segment" splits the receiver on `.`, `::`, `->` and `?.` after dropping
+whitespace, leading `&`/`*`/`mut` and trailing `()`/`?`/`!`. The "module
+names" of a block are its file stem and its parent directory name
+(`util.rs`, `util/mod.rs`, `util/index.ts`, Go package directories).
 
 Selection: rejected candidates are dropped; the best non-empty grade wins.
 Ties within a grade are narrowed by locality (same file, else same directory).
@@ -149,7 +155,7 @@ network at all.
 
 ### 2.1 `ygg_core` — engine
 
-- `parsePatch` / `parseGitDiff`: unified diff → `FileChange` / `Hunk` /
+- `package:ygg_core/diff.dart` — `parsePatch` / `parseGitDiff`: unified diff → `FileChange` / `Hunk` /
   `DiffLine` with explicit line numbers (handles renames, binary, quoted
   paths, "no newline at end of file").
 - `diffLines`: Myers line diff, used when a host does not return a patch.
@@ -226,6 +232,8 @@ use the API.
 ### 2.4 `app` — UI
 
 State is plain `ChangeNotifier` controllers; no state-management dependency.
+Widgets come from `package:material_ui` (Material left the Flutter SDK in 3.47;
+`package:flutter/material.dart` is deprecated and its types are distinct).
 
 ```
 ┌───────────────────────────────────────────────────────────────────────────┐
