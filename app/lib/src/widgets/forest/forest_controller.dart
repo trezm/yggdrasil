@@ -317,12 +317,29 @@ class ForestController extends ChangeNotifier {
         _emit(section, roots[i], '${section.name}$i', null, 0, query, nodes);
       }
       if (nodes.isEmpty) continue;
-      final distinct = {for (final n in nodes) n.blockId}.length;
+      // Unfiltered, the header counts the section's blocks whether or not
+      // their rows are expanded; while filtering, the blocks that are shown.
+      final count = query.isEmpty
+          ? _blockCount(roots)
+          : {for (final n in nodes) n.blockId}.length;
       out
-        ..add(ForestRow.header(section, count: distinct))
+        ..add(ForestRow.header(section, count: count))
         ..addAll(nodes);
     }
     return out;
+  }
+
+  /// The number of blocks expanded under [roots]. Repeat and cycle leaves
+  /// point at a block that is counted where it is expanded.
+  static int _blockCount(List<TreeNode> roots) {
+    var count = 0;
+    void visit(TreeNode node) {
+      if (node.kind == TreeNodeKind.block) count++;
+      node.children.forEach(visit);
+    }
+
+    roots.forEach(visit);
+    return count;
   }
 
   /// Appends the visible rows of [node]'s subtree; returns whether any row

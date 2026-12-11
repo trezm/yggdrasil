@@ -24,6 +24,22 @@ void main() {
     expect(c.rows.where((r) => !r.isHeader), hasLength(22 + 3 + 7));
   });
 
+  test('section counts do not depend on what is expanded', () {
+    final c = _sample();
+    addTearDown(c.dispose);
+    Map<ForestSection, int> counts() => {
+      for (final r in c.rows.where((r) => r.isHeader)) r.section: r.count,
+    };
+    final expanded = counts();
+    c.collapseAll();
+    expect(counts(), expanded);
+    // Repeat leaves are not counted: every block is counted exactly once.
+    expect(
+      expanded.values.reduce((a, b) => a + b),
+      buildSampleReview().graph.blocks.length,
+    );
+  });
+
   test('large forests only expand roots', () {
     final s = buildSampleReview();
     final c = ForestController(
