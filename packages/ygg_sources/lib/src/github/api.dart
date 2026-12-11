@@ -55,13 +55,23 @@ final class ReviewRequest {
   final String? url;
 }
 
+/// The root of the REST API for the web [host]: `https://api.github.com` for
+/// github.com, `https://api.<tenant>.ghe.com` for GitHub Enterprise Cloud with
+/// data residency (`<tenant>.ghe.com`), and `https://<host>/api/v3` for any
+/// other host, which is taken to be GitHub Enterprise Server.
+Uri apiRootFor(String host) {
+  final h = host.toLowerCase();
+  if (h == 'github.com') return Uri.parse('https://api.github.com');
+  if (h.endsWith('.ghe.com')) return Uri.parse('https://api.$h');
+  return Uri.parse('https://$h/api/v3');
+}
+
 /// A client for the GitHub REST API of one host.
 ///
 /// All `path` arguments are relative to the API root, start with `/` and must
 /// already be percent-encoded (see [encodePath]).
 class GitHubApi {
-  /// [host] `github.com` uses `https://api.github.com`; any other host is
-  /// treated as GitHub Enterprise Server at `https://<host>/api/v3`.
+  /// The API root is chosen from [host] by [apiRootFor].
   GitHubApi({
     required http.Client client,
     required String token,
@@ -71,9 +81,7 @@ class GitHubApi {
   }) : _client = client,
        _token = token,
        host = host.toLowerCase(),
-       baseUri = host.toLowerCase() == 'github.com'
-           ? Uri.parse('https://api.github.com')
-           : Uri.parse('https://${host.toLowerCase()}/api/v3'),
+       baseUri = apiRootFor(host),
        _clock = clock ?? DateTime.now;
 
   final http.Client _client;

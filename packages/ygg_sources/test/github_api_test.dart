@@ -46,6 +46,15 @@ void main() {
       expect(user.name, isNull);
     });
 
+    test('an Enterprise Cloud tenant uses https://api.<tenant>.ghe.com', () {
+      expect(apiRootFor('Acme.ghe.com').toString(), 'https://api.acme.ghe.com');
+      expect(apiRootFor('github.com').toString(), 'https://api.github.com');
+      expect(
+        apiRootFor('ghe.example.com').toString(),
+        'https://ghe.example.com/api/v3',
+      );
+    });
+
     test('an Enterprise host uses https://<host>/api/v3', () async {
       final gh = FakeGitHub({
         'GET https://ghe.example.com/api/v3/user': (_) => json({'login': 'me'}),

@@ -17,6 +17,7 @@ export 'src/git/pull_request_clone.dart'
 export 'src/git/repository_info.dart' show GitRepositoryInfo;
 export 'src/github/api.dart'
     show
+        apiRootFor,
         GitHubApi,
         GitHubUser,
         ReviewRequest,
