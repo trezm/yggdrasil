@@ -49,25 +49,34 @@ class BlockHeader extends StatelessWidget {
             children: [
               BlockKindIcon(block: block, size: 18),
               const SizedBox(width: 8),
-              Flexible(
-                child: SelectableText.rich(
-                  qualifiedNameSpan(
-                    context,
-                    block,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
+              // Name and pill take the free width, so the counts and the
+              // Viewed toggle sit at the right edge.
+              Expanded(
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: SelectableText.rich(
+                        qualifiedNameSpan(
+                          context,
+                          block,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        maxLines: 1,
+                      ),
                     ),
-                  ),
-                  maxLines: 1,
+                    const SizedBox(width: 10),
+                    _Pill(
+                      label:
+                          '${changeTypeLabel(block.changeType)} '
+                          '${blockKindNoun(block)}',
+                      color: accent,
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(width: 10),
-              _Pill(
-                label:
-                    '${changeTypeLabel(block.changeType)} ${blockKindNoun(block)}',
-                color: accent,
-              ),
-              const Spacer(),
+              const SizedBox(width: 12),
               ChangeCounts(
                 additions: block.additions,
                 deletions: block.deletions,

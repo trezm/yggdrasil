@@ -76,4 +76,20 @@ void main() {
             as LaunchError;
     expect(missing.exitCode, 66);
   });
+
+  test('pull requests on hosts other than github.com are refused', () {
+    for (final url in [
+      'https://github.com.evil.example/o/r/pull/1',
+      'https://ghe.example/o/r/pull/1',
+    ]) {
+      final result = parseLaunchArguments([url]) as LaunchError;
+      final host = Uri.parse(url).host;
+      expect(
+        result.message,
+        'Only github.com pull requests are supported; $host is not.',
+      );
+      expect(result.exitCode, 64);
+    }
+    expect(spec(['https://GitHub.com/o/r/pull/5']), isA<PullRequestSpec>());
+  });
 }

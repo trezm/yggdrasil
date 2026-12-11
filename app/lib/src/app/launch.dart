@@ -4,6 +4,7 @@ library;
 import 'package:ygg_core/model.dart';
 import 'package:ygg_sources/ygg_sources.dart';
 
+import '../session/github_host.dart';
 import '../session/review_spec.dart';
 
 /// Usage text for `--help` and argument errors.
@@ -110,6 +111,9 @@ LaunchRequest parseLaunchArguments(List<String> args) {
       return LaunchError(
         'Not a pull request: $pr (expected a URL or owner/repo#number).',
       );
+    }
+    if (unsupportedHostMessage(ref.host) case final message?) {
+      return LaunchError(message);
     }
     if (base != null || head != null) {
       return const LaunchError(

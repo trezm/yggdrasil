@@ -3,6 +3,8 @@ library;
 
 import 'package:ygg_core/model.dart';
 
+import 'github_host.dart';
+
 /// What to review, without credentials. Stored in the recent-reviews list.
 sealed class ReviewSpec {
   const ReviewSpec();
@@ -16,11 +18,14 @@ sealed class ReviewSpec {
 
   Map<String, Object?> toJson();
 
-  /// Parses [toJson] output; null when [json] is not a spec.
+  /// Parses [toJson] output; null when [json] is not a spec, or is a pull
+  /// request on a host other than github.com (stored data is not trusted to
+  /// decide where a token goes).
   static ReviewSpec? tryFromJson(Object? json) {
     if (json is! Map) return null;
     try {
       return switch (json['type']) {
+        'pullRequest' when !isSupportedHost(json['host']! as String) => null,
         'pullRequest' => PullRequestSpec(
           PullRequestRef(
             host: json['host']! as String,

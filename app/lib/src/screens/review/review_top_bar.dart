@@ -29,8 +29,16 @@ class ReviewTopBar extends StatelessWidget {
     final scheme = theme.colorScheme;
     final info = session.analysis?.info;
     final warnings = session.warnings.length;
-    final drafts = session.postableDrafts.length;
+    final drafts = session.drafts.length;
     final orphaned = session.orphanedDrafts.length;
+    // Pull requests accept comments on changed lines only; local reviews on
+    // any line still in the diff.
+    final orphanedLabel = session.hasBackend
+        ? 'not on a changed line'
+        : 'no longer in the diff';
+    final range = info == null
+        ? ''
+        : '${info.baseLabel} ← ${info.headLabel}';
     final loading = session.phase == LoadPhase.loading;
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: scheme.onSurfaceVariant,
@@ -67,10 +75,12 @@ class ReviewTopBar extends StatelessWidget {
                     fontWeight: FontWeight.w500,
                   ),
                 ),
+                // A local range is titled with its range; do not repeat it.
                 if (info != null &&
-                    (info.baseLabel.isNotEmpty || info.headLabel.isNotEmpty))
+                    (info.baseLabel.isNotEmpty || info.headLabel.isNotEmpty) &&
+                    range != info.title.trim())
                   Text(
-                    '${info.baseLabel} ← ${info.headLabel}',
+                    range,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: codeTextStyle(
@@ -107,7 +117,7 @@ class ReviewTopBar extends StatelessWidget {
           const SizedBox(width: 8),
           Text(
             '$drafts draft${drafts == 1 ? '' : 's'}'
-            '${orphaned == 0 ? '' : ' · $orphaned off the diff'}',
+            '${orphaned == 0 ? '' : ' · $orphaned $orphanedLabel'}',
             style: muted,
           ),
           const SizedBox(width: 12),

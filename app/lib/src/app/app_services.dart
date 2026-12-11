@@ -9,6 +9,7 @@ import '../auth/auth_controller.dart';
 import '../auth/github_access.dart';
 import '../screens/home/open_validation.dart';
 import '../session/analysis_loader.dart';
+import '../session/github_host.dart';
 import '../session/highlighting.dart';
 import '../session/review_session.dart';
 import '../session/review_spec.dart';
@@ -116,10 +117,11 @@ SessionFactory liveSessionFactory(SessionStore store) => (spec, token) {
   }
   http.Client? client;
   ReviewBackend? backend;
-  if (spec case PullRequestSpec(:final pullRequest) when token != null) {
-    client = http.Client();
+  if (spec case PullRequestSpec(
+    :final pullRequest,
+  ) when token != null && isSupportedHost(pullRequest.host)) {
     backend = GitHubReviewBackend(
-      GitHubApi(client: client, token: token, host: pullRequest.host),
+      gitHubApiFor(pullRequest, token, client: () => client = http.Client()),
       pullRequest,
     );
   }

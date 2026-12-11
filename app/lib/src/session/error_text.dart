@@ -4,7 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:ygg_sources/ygg_sources.dart';
 
 import 'analysis_loader.dart';
-import 'change_sources.dart';
+import 'github_host.dart';
 
 /// What the user can do about an error.
 enum ErrorRemedy {
@@ -50,6 +50,10 @@ ErrorText describeError(Object error, {String? secret}) {
 
 ErrorText _describe(Object error) => switch (error) {
   SignInRequiredException() => ErrorText('$error', remedy: ErrorRemedy.signIn),
+  UnsupportedHostException() => ErrorText(
+    '$error',
+    remedy: ErrorRemedy.changeInput,
+  ),
   GitHubAuthException() => const ErrorText(
     'GitHub rejected the sign-in (the token is invalid, expired or was '
     'revoked). Sign in again.',

@@ -32,6 +32,34 @@ void main() {
       }
     });
 
+    test(
+      'refuses hosts other than github.com before touching the clone',
+      () async {
+        var detected = 0;
+        final check = await checkPullRequestForm(
+          input: 'https://github.com.evil.example/acme/api/pull/42',
+          clonePath: '/src/api',
+          detectRemote: (_, _) async {
+            detected++;
+            return null;
+          },
+        );
+        expect(check.spec, isNull);
+        expect(
+          check.inputError,
+          'Only github.com pull requests are supported; '
+          'github.com.evil.example is not.',
+        );
+        expect(detected, 0);
+        final upper = await checkPullRequestForm(
+          input: 'https://GITHUB.com/acme/api/pull/42',
+          clonePath: '',
+          detectRemote: none,
+        );
+        expect(upper.spec, isNotNull);
+      },
+    );
+
     test('explains a malformed input', () async {
       final check = await checkPullRequestForm(
         input: 'acme/api',

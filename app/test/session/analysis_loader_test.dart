@@ -6,7 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:ygg_core/model.dart';
 import 'package:ygg_sources/ygg_sources.dart';
 import 'package:yggdrasil/src/session/analysis_loader.dart';
-import 'package:yggdrasil/src/session/change_sources.dart';
+import 'package:yggdrasil/src/session/github_host.dart';
 import 'package:yggdrasil/src/session/review_spec.dart';
 
 import '../support/git_fixture.dart';

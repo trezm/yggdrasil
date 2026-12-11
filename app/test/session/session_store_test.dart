@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -96,7 +97,7 @@ void main() {
   test('specs never carry tokens and round-trip through JSON', () {
     const specs = <ReviewSpec>[
       PullRequestSpec(
-        PullRequestRef(host: 'ghe.example', owner: 'o', repo: 'r', number: 9),
+        PullRequestRef(host: 'GitHub.com', owner: 'o', repo: 'r', number: 9),
       ),
       LocalRangeSpec(repoPath: '/x', base: 'a', head: 'b'),
       SampleSpec(),
@@ -107,4 +108,32 @@ void main() {
     expect(ReviewSpec.tryFromJson({'type': 'local'}), isNull);
     expect(ReviewSpec.tryFromJson('nope'), isNull);
   });
+
+  test(
+    'stored pull requests on other hosts are dropped, not reopened',
+    () async {
+      const evil = PullRequestSpec(
+        PullRequestRef(
+          host: 'github.com.evil.example',
+          owner: 'o',
+          repo: 'r',
+          number: 1,
+        ),
+      );
+      expect(ReviewSpec.tryFromJson(evil.toJson()), isNull);
+      const local = LocalRangeSpec(repoPath: '/x', base: 'a', head: 'b');
+      File('${dir.path}/recent.json').writeAsStringSync(
+        jsonEncode([
+          for (final spec in [evil, local])
+            RecentReview(
+              spec: spec,
+              title: 't',
+              openedAt: DateTime.utc(2026),
+            ).toJson(),
+        ]),
+      );
+      final recent = await store.recentReviews();
+      expect(recent.map((r) => r.spec), [local]);
+    },
+  );
 }

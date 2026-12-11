@@ -5,6 +5,7 @@ library;
 import 'package:ygg_core/model.dart';
 import 'package:ygg_sources/ygg_sources.dart';
 
+import '../../session/github_host.dart';
 import '../../session/review_spec.dart';
 
 /// The outcome of checking the pull request form.
@@ -18,7 +19,8 @@ final class PullRequestFormCheck {
 }
 
 /// Validates the pull request [input] and the optional [clonePath]: the
-/// input must parse, and the folder must be a clone of that repository.
+/// input must parse and name a github.com pull request, and the folder must
+/// be a clone of that repository.
 Future<PullRequestFormCheck> checkPullRequestForm({
   required String input,
   required String clonePath,
@@ -33,6 +35,9 @@ Future<PullRequestFormCheck> checkPullRequestForm({
           : 'Not a pull request. Use a URL like '
                 'https://github.com/owner/repo/pull/123 or owner/repo#123.',
     );
+  }
+  if (unsupportedHostMessage(ref.host) case final message?) {
+    return PullRequestFormCheck(inputError: message);
   }
   final path = clonePath.trim();
   if (path.isEmpty) return PullRequestFormCheck(spec: PullRequestSpec(ref));
