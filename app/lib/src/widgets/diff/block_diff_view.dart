@@ -312,7 +312,8 @@ class _BlockDiffViewState extends State<BlockDiffView> {
         );
       case AttachmentItem(:final row):
         return Padding(
-          padding: EdgeInsets.fromLTRB(metrics.width - 6, 6, 16, 6),
+          // Aligned with the first character of the code (its 4 px inset).
+          padding: EdgeInsets.fromLTRB(metrics.width + 4, 6, 16, 6),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 8,
@@ -369,6 +370,11 @@ class _BlockDiffViewState extends State<BlockDiffView> {
       horizontal: _scrollsHorizontally ? _hOffset : _noOffset,
       hoveredRow: _hovered,
       selected: rangeRows.contains(index),
+      coveredBy: _model.draftCoveredRows.contains(index)
+          ? colors.draftBorder
+          : _model.threadCoveredRows.contains(index)
+          ? Theme.of(context).colorScheme.outline
+          : null,
       notCommentableReason: commentingEnabled ? kNotCommentableMessage : null,
       actions: !canComment
           ? null

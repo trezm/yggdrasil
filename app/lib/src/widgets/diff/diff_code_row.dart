@@ -64,6 +64,7 @@ class DiffCodeRow extends StatelessWidget {
     required this.selected,
     this.actions,
     this.notCommentableReason,
+    this.coveredBy,
   });
 
   final DiffRow row;
@@ -87,6 +88,10 @@ class DiffCodeRow extends StatelessWidget {
 
   /// Shown as the gutter's tooltip when [actions] is null.
   final String? notCommentableReason;
+
+  /// The accent of the multi-line comment or draft that spans this row, if
+  /// any; drawn as a bar at the start of the code.
+  final Color? coveredBy;
 
   @override
   Widget build(BuildContext context) {
@@ -197,7 +202,17 @@ class DiffCodeRow extends StatelessWidget {
                   ),
                 ),
                 Expanded(
-                  child: _ScrolledCode(code: code, horizontal: horizontal),
+                  child: DecoratedBox(
+                    position: DecorationPosition.foreground,
+                    decoration: BoxDecoration(
+                      border: coveredBy == null
+                          ? null
+                          : Border(
+                              left: BorderSide(color: coveredBy!, width: 3),
+                            ),
+                    ),
+                    child: _ScrolledCode(code: code, horizontal: horizontal),
+                  ),
                 ),
               ],
             ),

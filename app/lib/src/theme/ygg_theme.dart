@@ -151,6 +151,10 @@ abstract final class YggTheme {
             ? scheme.surfaceContainerHigh
             : scheme.surfaceContainerLowest,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        // The default scrim barely separates a dark dialog from a dark page.
+        barrierColor: scheme.brightness == Brightness.dark
+            ? const Color(0xB3000000)
+            : const Color(0x73000000),
       ),
       progressIndicatorTheme: ProgressIndicatorThemeData(
         linearTrackColor: scheme.surfaceContainerHighest,

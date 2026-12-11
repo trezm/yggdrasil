@@ -2,9 +2,10 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:ygg_core/model.dart';
 
-/// The three sections of the tree pane.
+/// The sections of the tree pane, in display order.
 enum ForestSection {
   callTrees('Call trees'),
+  tests('Tests'),
   declarations('Types & declarations'),
   others('Other changes');
 
@@ -273,11 +274,7 @@ class ForestController extends ChangeNotifier {
 
   void _expandDefault() {
     final large = _nodeCount > largeForestThreshold;
-    for (final roots in [
-      _forest.callTrees,
-      _forest.declarations,
-      _forest.others,
-    ]) {
+    for (final (_, roots) in _sections()) {
       for (final root in roots) {
         if (large) {
           if (root.children.isNotEmpty) _expanded.add(root.blockId);
@@ -298,6 +295,7 @@ class ForestController extends ChangeNotifier {
 
   Iterable<(ForestSection, List<TreeNode>)> _sections() => [
     (ForestSection.callTrees, _forest.callTrees),
+    (ForestSection.tests, _forest.tests),
     (ForestSection.declarations, _forest.declarations),
     (ForestSection.others, _forest.others),
   ];

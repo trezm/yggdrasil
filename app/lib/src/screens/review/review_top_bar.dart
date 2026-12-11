@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../session/review_session.dart';
+import '../../theme/code_font.dart';
 import '../../widgets/common/theme_toggle_button.dart';
 
 /// The review's top bar: back, what is reviewed, links and actions.
@@ -72,7 +73,10 @@ class ReviewTopBar extends StatelessWidget {
                     '${info.baseLabel} ← ${info.headLabel}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: muted,
+                    style: codeTextStyle(
+                      color: scheme.onSurfaceVariant,
+                      fontSize: 11.5,
+                    ),
                   ),
               ],
             ),

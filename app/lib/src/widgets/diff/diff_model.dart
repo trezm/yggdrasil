@@ -23,14 +23,18 @@ final class DiffModel {
     ];
     for (final d in drafts) {
       final row = locator.rowOfAnchor(d.anchor, block.path);
-      if (row != null) (draftsByRow[row] ??= []).add(d);
+      if (row == null) continue;
+      (draftsByRow[row] ??= []).add(d);
+      _cover(d.anchor, row, draftCoveredRows);
     }
     for (final t in groupThreads(comments)) {
       final anchor = t.root.anchor;
       final row = anchor == null
           ? null
           : locator.rowOfAnchor(anchor, block.path);
-      if (row != null) (threadsByRow[row] ??= []).add(t);
+      if (row == null) continue;
+      (threadsByRow[row] ??= []).add(t);
+      _cover(anchor!, row, threadCoveredRows);
     }
     for (final edge in outgoing) {
       final target = graph?.blocks[edge.to];
@@ -70,6 +74,22 @@ final class DiffModel {
   final Map<int, List<DraftComment>> draftsByRow = {};
   final Map<int, List<ReviewThread>> threadsByRow = {};
   final Map<int, List<CodeLink>> linksByRow = {};
+
+  /// Rows spanned by a multi-line draft, ending at its anchor row.
+  final Set<int> draftCoveredRows = {};
+
+  /// Rows spanned by a multi-line comment thread, ending at its anchor row.
+  final Set<int> threadCoveredRows = {};
+
+  void _cover(CommentAnchor anchor, int endRow, Set<int> into) {
+    final startLine = anchor.startLine;
+    if (startLine == null) return;
+    final start = locator.rowOf(anchor.startSide ?? anchor.side, startLine);
+    if (start == null || start > endRow) return;
+    for (var i = start; i <= endRow; i++) {
+      into.add(i);
+    }
+  }
 
   /// Widest row, in columns after tab expansion.
   int maxColumns = 0;

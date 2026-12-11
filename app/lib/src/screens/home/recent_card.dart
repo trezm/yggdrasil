@@ -72,7 +72,7 @@ class RecentCard extends StatelessWidget {
   static String _where(ReviewSpec spec) => switch (spec) {
     PullRequestSpec(:final clonePath) =>
       clonePath == null ? spec.label : '${spec.label} (local clone)',
-    LocalRangeSpec(:final base, :final head) => '${spec.label} · $base ← $head',
+    LocalRangeSpec(:final base, :final head) => '${spec.label} · $base..$head',
     SampleSpec() => spec.label,
   };
 }
