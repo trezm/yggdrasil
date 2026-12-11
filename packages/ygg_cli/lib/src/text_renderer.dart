@@ -12,7 +12,8 @@ import 'stats.dart';
 /// Markers are textual, colour only emphasises them: `[new]` / `[removed]`
 /// for added / removed blocks, `?` for a node reached through an ambiguous
 /// edge, `↗` for a repeat (expanded elsewhere) and `↻` for a cycle (an
-/// ancestor of itself). Call-site columns are 1-based.
+/// ancestor of itself). A definition's qualifier is shown as `@qualifier`.
+/// Call-site columns are 1-based.
 final class TextRenderer {
   const TextRenderer({
     this.color = false,
@@ -160,10 +161,15 @@ final class TextRenderer {
     return marks;
   }
 
+  /// Kind glyph and qualified name, plus `@qualifier` (e.g. the trait of a
+  /// Rust trait impl) so that `W::status` and `W::status @Ctx` differ.
   String _label(ChangeBlock block) {
+    final qualified = block.qualifier == null
+        ? block.qualifiedName
+        : '${block.qualifiedName} @${block.qualifier}';
     final name = block.changeType == ChangeType.removed
-        ? _red(block.qualifiedName)
-        : block.qualifiedName;
+        ? _red(qualified)
+        : qualified;
     return switch (block.kind) {
       BlockKind.callable => 'ƒ $name',
       BlockKind.container => '◇ ${block.symbolKind?.name ?? 'type'} $name',

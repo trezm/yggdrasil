@@ -18,7 +18,7 @@ CALL TREES (2)
 └─ ƒ run  tools/b.py:6  +2  [new]
    └─ ƒ Parser::parse  src/a.rs:8  ?  ↗
 TYPES & DECLARATIONS (1)
-└─ ◇ type Config  src/a.rs:12  +1
+└─ ◇ impl Config @Display  src/a.rs:12  +1
 OTHER CHANGES (2)
 ├─ ▤ src/a.rs (file scope)  +1
 └─ ▤ README.md  +2

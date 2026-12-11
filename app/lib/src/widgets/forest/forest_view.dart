@@ -22,6 +22,7 @@ class ForestView extends StatefulWidget {
     this.draftCounts = const {},
     this.threadCounts = const {},
     this.focusNode,
+    this.filterFocusNode,
   });
 
   /// Holds the forest, the graph and the view state.
@@ -46,6 +47,9 @@ class ForestView extends StatefulWidget {
 
   /// Focus node of the tree list. Created internally when null.
   final FocusNode? focusNode;
+
+  /// Focus node of the filter field, so a shortcut can focus it.
+  final FocusNode? filterFocusNode;
 
   @override
   State<ForestView> createState() => _ForestViewState();
@@ -162,6 +166,7 @@ class _ForestViewState extends State<ForestView> {
         children: [
           _ForestHeader(
             filter: _filter,
+            focusNode: widget.filterFocusNode,
             onFilterChanged: (v) => _c.filter = v,
             viewed: widget.viewed.where(_c.graph.blocks.containsKey).length,
             total: _c.graph.blocks.length,
@@ -213,12 +218,14 @@ class _ForestViewState extends State<ForestView> {
 class _ForestHeader extends StatelessWidget {
   const _ForestHeader({
     required this.filter,
+    required this.focusNode,
     required this.onFilterChanged,
     required this.viewed,
     required this.total,
   });
 
   final TextEditingController filter;
+  final FocusNode? focusNode;
   final ValueChanged<String> onFilterChanged;
   final int viewed;
   final int total;
@@ -234,6 +241,7 @@ class _ForestHeader extends StatelessWidget {
         children: [
           TextField(
             controller: filter,
+            focusNode: focusNode,
             onChanged: onFilterChanged,
             style: theme.textTheme.bodyMedium,
             decoration: InputDecoration(

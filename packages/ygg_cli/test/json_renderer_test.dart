@@ -60,7 +60,7 @@ void main() {
     });
 
     final forest = json['forest']! as Map<String, Object?>;
-    expect(forest['declarations'], ['src/a.rs#Config']);
+    expect(forest['declarations'], ['src/a.rs#Config@Display']);
     expect(forest['others'], ['src/a.rs#', 'README.md']);
     final trees = (forest['callTrees']! as List).cast<Map<String, Object?>>();
     expect(trees[1], {
