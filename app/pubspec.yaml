@@ -8,13 +8,22 @@ environment:
   flutter: ">=3.41.0"
 
 dependencies:
+  file_selector: ^1.1.0
   flutter:
     sdk: flutter
+  flutter_secure_storage: ^11.2.0
+  http: ^1.7.0
   markdown: ^7.3.1
   material_ui: ^1.13.0
+  path: ^1.9.1
+  path_provider: ^2.1.6
   url_launcher: ^6.3.3
   ygg_core:
     path: ../packages/ygg_core
+  ygg_sources:
+    path: ../packages/ygg_sources
+  ygg_treesitter:
+    path: ../packages/ygg_treesitter
 
 dev_dependencies:
   flutter_test:

@@ -1,0 +1,188 @@
+/// Running `ygg` with injectable I/O, so the whole command is testable.
+library;
+
+import 'package:http/http.dart' as http;
+import 'package:ygg_core/ygg_core.dart';
+import 'package:ygg_sources/ygg_sources.dart';
+import 'package:ygg_treesitter/ygg_treesitter.dart';
+
+import 'json_renderer.dart';
+import 'options.dart';
+import 'stats.dart';
+import 'text_renderer.dart';
+
+/// An expected failure, reported to the user as one line on stderr.
+final class CliFailure implements Exception {
+  const CliFailure(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// The `ygg` command with its environment.
+final class YggCli {
+  /// [environment] is consulted for `NO_COLOR`, `GH_TOKEN` and
+  /// `GITHUB_TOKEN`; [runner] runs `git` and `gh`; [httpClient] creates the
+  /// client for the GitHub API (closed after use); [analyzer] creates the
+  /// syntax analyzer (a [TreeSitterAnalyzer] by default, disposed after use).
+  YggCli({
+    required this.out,
+    required this.err,
+    required this.workingDirectory,
+    this.stdoutIsTerminal = false,
+    this.environment = const {},
+    this.runner = runProcess,
+    http.Client Function()? httpClient,
+    SyntaxAnalyzer Function()? analyzer,
+  }) : _httpClient = httpClient ?? http.Client.new,
+       _analyzer = analyzer ?? TreeSitterAnalyzer.new;
+
+  /// Standard output.
+  final StringSink out;
+
+  /// Standard error.
+  final StringSink err;
+
+  /// The directory used when `--repo` is not given.
+  final String workingDirectory;
+
+  /// Whether [out] is a terminal (colours are only used then).
+  final bool stdoutIsTerminal;
+
+  final Map<String, String> environment;
+  final ProcessRunner runner;
+  final http.Client Function() _httpClient;
+  final SyntaxAnalyzer Function() _analyzer;
+
+  /// Runs `ygg` with [arguments] and returns the exit code: 0 on success,
+  /// [exitUsage] for a malformed command line, [exitFailure] for expected
+  /// failures. Unexpected errors propagate.
+  Future<int> run(List<String> arguments) async {
+    final Command command;
+    try {
+      command = parseCommand(arguments);
+    } on UsageError catch (e) {
+      err
+        ..writeln('ygg: ${e.message}')
+        ..writeln()
+        ..writeln(usage());
+      return exitUsage;
+    }
+    switch (command) {
+      case HelpCommand():
+        out.writeln(usage());
+        return 0;
+      case TreeCommand(:final options):
+        try {
+          await _tree(options);
+          return 0;
+        } on CliFailure catch (e) {
+          err.writeln('ygg: ${e.message}');
+        } on GitException catch (e) {
+          err.writeln('ygg: ${_gitMessage(e)}');
+        } on GitHubException catch (e) {
+          err.writeln('ygg: $e');
+        }
+        return exitFailure;
+    }
+  }
+
+  Future<void> _tree(TreeOptions options) async {
+    final client = options.target is PullRequestTarget ? _httpClient() : null;
+    final analyzer = _analyzer();
+    try {
+      final source = await _source(options, client);
+      final watch = Stopwatch()..start();
+      final timer = StageTimer(() => watch.elapsed);
+      final analysis = await analyzeChangeSet(
+        source: source,
+        analyzer: analyzer,
+        onProgress: timer.onProgress,
+      );
+      final timings = timer.finish();
+      final counts = options.stats ? AnalysisCounts.of(analysis) : null;
+      if (options.json) {
+        out.write(renderJson(analysis, counts: counts, timings: timings));
+      } else {
+        final noColor = environment['NO_COLOR']?.isNotEmpty ?? false;
+        out.write(
+          TextRenderer(
+            color: stdoutIsTerminal && !noColor && !options.noColor,
+            edges: options.edges,
+            counts: counts,
+            timings: timings,
+          ).render(analysis),
+        );
+      }
+    } finally {
+      client?.close();
+      if (analyzer is TreeSitterAnalyzer) analyzer.dispose();
+    }
+  }
+
+  Future<ChangeSource> _source(TreeOptions options, http.Client? client) async {
+    switch (options.target) {
+      case LocalTarget(:final base, :final head):
+        final repo = await _repository(options.repo ?? workingDirectory);
+        final baseRev = base ?? repo.defaultBase;
+        if (baseRev == null) {
+          throw const CliFailure(
+            'No <base> given and no default branch to compare against '
+            '(origin/HEAD, main, master or develop). Name the base revision.',
+          );
+        }
+        return LocalGitChangeSource(
+          repo.root,
+          base: baseRev,
+          head: head,
+          runner: runner,
+        );
+      case PullRequestTarget(:final pullRequest):
+        final token = await _token(pullRequest.host);
+        final api = GitHubApi(
+          client: client!,
+          token: token,
+          host: pullRequest.host,
+          userAgent: 'yggdrasil-cli',
+        );
+        final repoPath = options.repo;
+        if (repoPath == null) return GitHubChangeSource(api, pullRequest);
+        final repo = await _repository(repoPath);
+        return ClonedPullRequestSource(
+          api,
+          pullRequest,
+          repo.root,
+          runner: runner,
+        );
+    }
+  }
+
+  Future<GitRepositoryInfo> _repository(String path) async {
+    final repo = await GitRepositoryInfo.inspect(path, runner: runner);
+    if (repo == null) throw CliFailure('Not a git repository: $path');
+    return repo;
+  }
+
+  /// `$GH_TOKEN`, else `$GITHUB_TOKEN`, else `gh auth token`.
+  Future<String> _token(String host) async {
+    for (final name in ['GH_TOKEN', 'GITHUB_TOKEN']) {
+      final value = environment[name]?.trim();
+      if (value != null && value.isNotEmpty) return value;
+    }
+    final token = await GhCli(runner: runner).token(host: host);
+    if (token != null) return token;
+    throw CliFailure(
+      'No GitHub token for $host: set GH_TOKEN or GITHUB_TOKEN, or log in '
+      'with `gh auth login`.',
+    );
+  }
+
+  static String _gitMessage(GitException e) {
+    final stderr = e.stderr;
+    return stderr == null || stderr.isEmpty
+        ? e.message
+        : '${e.message}: $stderr';
+  }
+}

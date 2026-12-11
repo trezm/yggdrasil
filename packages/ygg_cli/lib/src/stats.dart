@@ -1,0 +1,125 @@
+/// Counts and timings of one analysis (`--stats`).
+library;
+
+import 'package:ygg_core/model.dart';
+
+/// How long each stage of the analysis took.
+final class StageTimings {
+  const StageTimings(this.stages, {required this.total});
+
+  /// Duration per stage, in the order the stages ran. Only stages that ran
+  /// are present.
+  final Map<AnalysisStage, Duration> stages;
+  final Duration total;
+}
+
+/// Records [AnalysisProgress] reports and turns them into [StageTimings].
+final class StageTimer {
+  /// [elapsed] reads the time since the start of the analysis.
+  StageTimer(this.elapsed);
+
+  final Duration Function() elapsed;
+  final _starts = <AnalysisStage, Duration>{};
+
+  /// Pass to `analyzeChangeSet(onProgress: ...)`.
+  void onProgress(AnalysisProgress progress) =>
+      _starts.putIfAbsent(progress.stage, elapsed);
+
+  /// The timings so far: each stage lasts until the next one starts; the
+  /// last stage that is not [AnalysisStage.done] lasts until now.
+  StageTimings finish() {
+    final now = elapsed();
+    final ordered = _starts.entries.toList()
+      ..sort((a, b) => a.key.index.compareTo(b.key.index));
+    final stages = <AnalysisStage, Duration>{};
+    for (var i = 0; i < ordered.length; i++) {
+      final MapEntry(key: stage, value: start) = ordered[i];
+      if (stage == AnalysisStage.done) continue;
+      final end = i + 1 < ordered.length ? ordered[i + 1].value : now;
+      stages[stage] = end - start;
+    }
+    return StageTimings(stages, total: now);
+  }
+}
+
+/// Structural counts of an analysis.
+final class AnalysisCounts {
+  const AnalysisCounts({
+    required this.files,
+    required this.blocksByKind,
+    required this.blocksByChange,
+    required this.resolvedEdges,
+    required this.ambiguousEdges,
+    required this.trees,
+    required this.singleNodeTrees,
+    required this.maxDepth,
+    required this.repeatNodes,
+    required this.cycleNodes,
+  });
+
+  /// Counts [analysis].
+  factory AnalysisCounts.of(ReviewAnalysis analysis) {
+    final byKind = {for (final k in BlockKind.values) k: 0};
+    final byChange = {for (final c in ChangeType.values) c: 0};
+    for (final block in analysis.graph.blocks.values) {
+      byKind[block.kind] = byKind[block.kind]! + 1;
+      byChange[block.changeType] = byChange[block.changeType]! + 1;
+    }
+    var repeats = 0, cycles = 0, maxDepth = 0;
+    void walk(TreeNode node, int depth) {
+      if (depth > maxDepth) maxDepth = depth;
+      switch (node.kind) {
+        case TreeNodeKind.repeat:
+          repeats++;
+        case TreeNodeKind.cycle:
+          cycles++;
+        case TreeNodeKind.block:
+          for (final child in node.children) {
+            walk(child, depth + 1);
+          }
+      }
+    }
+
+    for (final tree in analysis.forest.callTrees) {
+      walk(tree, 1);
+    }
+    final edges = analysis.graph.edges;
+    final resolved = edges
+        .where((e) => e.confidence == EdgeConfidence.resolved)
+        .length;
+    return AnalysisCounts(
+      files: analysis.files.length,
+      blocksByKind: byKind,
+      blocksByChange: byChange,
+      resolvedEdges: resolved,
+      ambiguousEdges: edges.length - resolved,
+      trees: analysis.forest.callTrees.length,
+      singleNodeTrees: analysis.forest.callTrees
+          .where((t) => t.children.isEmpty)
+          .length,
+      maxDepth: maxDepth,
+      repeatNodes: repeats,
+      cycleNodes: cycles,
+    );
+  }
+
+  final int files;
+  final Map<BlockKind, int> blocksByKind;
+  final Map<ChangeType, int> blocksByChange;
+  final int resolvedEdges;
+  final int ambiguousEdges;
+
+  /// Number of call trees.
+  final int trees;
+
+  /// Call trees that consist of their root only.
+  final int singleNodeTrees;
+
+  /// Nodes on the longest root-to-leaf path of any call tree (0 without
+  /// trees).
+  final int maxDepth;
+  final int repeatNodes;
+  final int cycleNodes;
+
+  int get blocks => blocksByKind.values.fold(0, (a, b) => a + b);
+}

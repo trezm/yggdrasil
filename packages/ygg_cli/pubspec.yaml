@@ -1,0 +1,24 @@
+name: ygg_cli
+description: Command-line front end of yggdrasil - prints the call trees of a change set.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.11.0
+
+executables:
+  ygg: ygg
+
+dependencies:
+  args: ^2.7.0
+  http: ^1.7.0
+  ygg_core:
+    path: ../ygg_core
+  ygg_sources:
+    path: ../ygg_sources
+  ygg_treesitter:
+    path: ../ygg_treesitter
+
+dev_dependencies:
+  lints: ^6.1.0
+  test: ^1.34.0

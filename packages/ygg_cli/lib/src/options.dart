@@ -1,0 +1,192 @@
+/// Command-line options of `ygg`.
+library;
+
+import 'package:args/args.dart';
+import 'package:ygg_core/model.dart';
+
+/// Exit code for a malformed command line (`EX_USAGE` of sysexits.h).
+const exitUsage = 64;
+
+/// Exit code for any other expected failure (not a repository, unknown
+/// revision, no token, GitHub error, ...).
+const exitFailure = 1;
+
+/// A command line that cannot be run as given. Its [message] is shown to the
+/// user together with the usage text.
+final class UsageError implements Exception {
+  const UsageError(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// What to analyse: two local revisions or a pull request.
+sealed class Target {
+  const Target();
+}
+
+/// Two revisions of a local repository.
+final class LocalTarget extends Target {
+  const LocalTarget({this.base, this.head = 'HEAD'});
+
+  /// The revision to compare against; null means the repository's default
+  /// base (`GitRepositoryInfo.defaultBase`).
+  final String? base;
+
+  /// The revision under review.
+  final String head;
+}
+
+/// A GitHub pull request.
+final class PullRequestTarget extends Target {
+  const PullRequestTarget(this.pullRequest);
+
+  final PullRequestRef pullRequest;
+}
+
+/// The parsed command line of `ygg tree`.
+final class TreeOptions {
+  const TreeOptions({
+    required this.target,
+    this.repo,
+    this.json = false,
+    this.edges = false,
+    this.stats = false,
+    this.noColor = false,
+  });
+
+  final Target target;
+
+  /// `--repo`: the local repository (for a pull request: a clone of it).
+  /// Null means the current directory for local revisions, and the GitHub
+  /// API only for pull requests.
+  final String? repo;
+
+  final bool json;
+  final bool edges;
+  final bool stats;
+  final bool noColor;
+}
+
+/// The parsed command line: either a request for help or a tree command.
+sealed class Command {
+  const Command();
+}
+
+/// `ygg --help`, `ygg help` or `ygg tree --help`.
+final class HelpCommand extends Command {
+  const HelpCommand();
+}
+
+/// `ygg tree ...`.
+final class TreeCommand extends Command {
+  const TreeCommand(this.options);
+
+  final TreeOptions options;
+}
+
+ArgParser _treeParser() => ArgParser()
+  ..addOption(
+    'repo',
+    valueHelp: 'path',
+    help:
+        'The git repository (default: the current directory). With --pr, a '
+        'clone of the pull request\'s repository to read files from.',
+  )
+  ..addOption(
+    'pr',
+    valueHelp: 'url | owner/repo#n',
+    help:
+        'Analyse a GitHub pull request. The token comes from \$GH_TOKEN, '
+        '\$GITHUB_TOKEN or `gh auth token`.',
+  )
+  ..addFlag('json', negatable: false, help: 'Print a JSON document.')
+  ..addFlag(
+    'edges',
+    negatable: false,
+    help: 'List every call edge after the forest.',
+  )
+  ..addFlag(
+    'stats',
+    negatable: false,
+    help: 'Print counts and per-stage timings.',
+  )
+  ..addFlag('no-color', negatable: false, help: 'Never use ANSI colours.')
+  ..addFlag('help', abbr: 'h', negatable: false, help: 'Show this help.');
+
+/// The usage text printed by `--help` and after usage errors.
+String usage() => '''
+Usage:
+  ygg tree [options] [<base>] [<head>]
+      Call trees of the changes from merge-base(<base>, <head>) to <head>.
+      <head> defaults to HEAD, <base> to the repository's default branch.
+  ygg tree --pr <url | owner/repo#n> [--repo <clone>] [options]
+      Call trees of a GitHub pull request.
+
+Options:
+${_treeParser().usage}''';
+
+/// Parses [arguments]. Throws [UsageError] when they are malformed.
+Command parseCommand(List<String> arguments) {
+  if (arguments.isEmpty) throw const UsageError('No command given.');
+  final [command, ...rest] = arguments;
+  if (command == '--help' || command == '-h' || command == 'help') {
+    return const HelpCommand();
+  }
+  if (command != 'tree') throw UsageError('Unknown command "$command".');
+
+  final ArgResults results;
+  try {
+    results = _treeParser().parse(rest);
+  } on FormatException catch (e) {
+    throw UsageError(e.message);
+  }
+  if (results.flag('help')) return const HelpCommand();
+
+  final positional = results.rest;
+  final repo = results.option('repo');
+  if (repo != null && repo.isEmpty) {
+    throw const UsageError('--repo must not be empty.');
+  }
+  final Target target;
+  final pr = results.option('pr');
+  if (pr != null) {
+    if (positional.isNotEmpty) {
+      throw const UsageError('Revisions cannot be combined with --pr.');
+    }
+    final ref = PullRequestRef.tryParse(pr);
+    if (ref == null) {
+      throw UsageError(
+        'Not a pull request: "$pr" (expected a pull request URL or '
+        'owner/repo#number).',
+      );
+    }
+    target = PullRequestTarget(ref);
+  } else {
+    if (positional.length > 2) {
+      throw UsageError(
+        'Too many revisions: ${positional.join(' ')} (at most <base> and '
+        '<head>).',
+      );
+    }
+    for (final rev in positional) {
+      if (rev.isEmpty) throw const UsageError('A revision must not be empty.');
+    }
+    target = LocalTarget(
+      base: positional.elementAtOrNull(0),
+      head: positional.elementAtOrNull(1) ?? 'HEAD',
+    );
+  }
+  return TreeCommand(
+    TreeOptions(
+      target: target,
+      repo: repo,
+      json: results.flag('json'),
+      edges: results.flag('edges'),
+      stats: results.flag('stats'),
+      noColor: results.flag('no-color'),
+    ),
+  );
+}
