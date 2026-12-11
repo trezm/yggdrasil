@@ -74,6 +74,16 @@ String extendModule(String language, String source, Iterable<String> rest) {
   return '$source$separator$tail';
 }
 
+/// A JS/TS module [source] as the directory its members live in: without
+/// the extension and a final `/index` (`./core/index.js` → `./core`).
+String namespaceDirectory(String source) {
+  final module = _stripJsExtension(source);
+  if (module == 'index' || module == './index') return '.';
+  return module.endsWith('/index')
+      ? module.substring(0, module.length - '/index'.length)
+      : module;
+}
+
 /// The name under which a file that [source] names exactly is found: its
 /// stem, its directory name, an inline module or its `package` clause. Null
 /// when no file can match exactly.

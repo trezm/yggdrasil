@@ -17,7 +17,14 @@ typedef CallableTest = bool Function(DiffSide side, int line);
 
 /// The blocks of one file and the line → block mapping they came from.
 final class FileAttribution {
-  FileAttribution._(this.change, this.blocks, this.ownerOf, this.inCallable);
+  FileAttribution._(
+    this.change,
+    this.blocks,
+    this.ownerOf,
+    this.inCallable, {
+    this.testCaseIds = const {},
+    this.privateIds = const {},
+  });
 
   final FileChange change;
 
@@ -31,6 +38,14 @@ final class FileAttribution {
   /// Whether a line is inside a callable definition. Always false for a
   /// whole-file attribution.
   final CallableTest inCallable;
+
+  /// Ids of the blocks of test suites, cases and hooks that a call defines
+  /// ([SymbolDef.isTestCase]): never call targets.
+  final Set<String> testCaseIds;
+
+  /// Ids of the blocks of definitions that cannot be reached from another
+  /// file ([SymbolDef.isPrivate]).
+  final Set<String> privateIds;
 
   /// Whether the file is a single [BlockKind.file] block.
   bool get isWholeFile =>
@@ -227,6 +242,14 @@ FileAttribution attributeFile(
     return s != 0 ? s : x.$3.compareTo(y.$3);
   });
 
+  final testCaseIds = <String>{};
+  final privateIds = <String>{};
+  // A modified definition takes the flags of its head side.
+  void flag(String id, SymbolDef def) {
+    if (def.isTestCase) testCaseIds.add(id);
+    if (def.isPrivate) privateIds.add(id);
+  }
+
   final headIds = List<String?>.filled(head.defs.length, null);
   final removedIds = List<String?>.filled(base.defs.length, null);
   final blocks = <ChangeBlock>[];
@@ -240,6 +263,7 @@ FileAttribution attributeFile(
         usedIds,
       );
       headIds[i] = id;
+      flag(id, def);
       final b = headToBase[i];
       blocks.add(
         defBlock(
@@ -261,6 +285,7 @@ FileAttribution attributeFile(
         usedIds,
       );
       removedIds[i] = id;
+      flag(id, def);
       blocks.add(
         defBlock(id, def, ChangeType.removed, null, def.span, 0, removedDel[i]),
       );
@@ -302,6 +327,8 @@ FileAttribution attributeFile(
     blocks,
     ownerOf,
     (side, line) => (side == DiffSide.head ? head : base).inCallable(line),
+    testCaseIds: testCaseIds,
+    privateIds: privateIds,
   );
 }
 

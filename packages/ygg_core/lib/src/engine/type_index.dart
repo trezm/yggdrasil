@@ -16,6 +16,8 @@ final class ParsedFile {
     for (final d in symbols.defs) {
       if (d.span.end <= callableEnd) continue;
       if (d.kind.isCallable) callableEnd = d.span.end;
+      // A test case's name is a description: it defines nothing.
+      if (d.isTestCase) continue;
       if (d.kind == SymbolKind.module) modules.add(d.name);
       if (d.kind.isContainer || (d.kind.isCallable && !isMethodKind(d.kind))) {
         names.add(d.name);
@@ -77,9 +79,11 @@ final class TypeIndex {
     Set<String> interfaces = const {},
     Map<String, Map<String, Set<String?>>> methods = const {},
     Iterable<ParsedFile> files = const [],
+    Set<String> privateBlocks = const {},
   }) : _direct = supertypes,
        _interfaces = interfaces,
-       _methods = methods {
+       _methods = methods,
+       _private = privateBlocks {
     for (final f in files) {
       _files[f.path] = f;
       final keys = {
@@ -94,10 +98,12 @@ final class TypeIndex {
   }
 
   /// The index of the definitions in [symbols] and [files] (by path); only
-  /// [files] are known as files.
+  /// [files] are known as files. [privateBlocks] are the ids of the blocks
+  /// whose definitions no other file can reach.
   factory TypeIndex.of(
     Iterable<FileSymbols> symbols, {
     Map<String, FileSymbols> files = const {},
+    Set<String> privateBlocks = const {},
   }) {
     final direct = <String, Set<String>>{};
     final interfaces = <String>{};
@@ -108,7 +114,7 @@ final class TypeIndex {
           (direct[def.name] ??= {}).addAll(def.supertypes);
         }
         if (def.kind == SymbolKind.interface) interfaces.add(def.name);
-        if (isMethodKind(def.kind) && def.scope.isNotEmpty) {
+        if (isMethodKind(def.kind) && def.scope.isNotEmpty && !def.isTestCase) {
           ((methods[def.scope.last] ??= {})[def.name] ??= {}).add(
             def.qualifier,
           );
@@ -123,12 +129,14 @@ final class TypeIndex {
         for (final MapEntry(key: path, value: s) in files.entries)
           ParsedFile._(path, s),
       ],
+      privateBlocks: privateBlocks,
     );
   }
 
   final Map<String, Set<String>> _direct;
   final Set<String> _interfaces;
   final Map<String, Map<String, Set<String?>>> _methods;
+  final Set<String> _private;
   final Map<String, ParsedFile> _files = {};
   final Map<String, List<ParsedFile>> _byKey = {};
   final Map<String, Set<String>> _closure = {};
@@ -151,6 +159,10 @@ final class TypeIndex {
 
   /// Whether a parsed trait / interface is named [name].
   bool isInterface(String name) => _interfaces.contains(name);
+
+  /// Whether the block [id]'s definition cannot be reached from another file
+  /// ([SymbolDef.isPrivate]).
+  bool isPrivate(String id) => _private.contains(id);
 
   /// The parsed file at [path], if known.
   ParsedFile? file(String path) => _files[path];

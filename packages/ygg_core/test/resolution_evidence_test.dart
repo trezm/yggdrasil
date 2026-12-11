@@ -210,7 +210,7 @@ void main() {
             ),
           ),
         ),
-        CallGrade.plausible,
+        CallGrade.weak,
       );
       // `build` from the esbuild package is not the repository's build.
       expect(
@@ -406,7 +406,7 @@ void main() {
       );
     });
 
-    test('Python: import flask; flask.jsonify() is near', () {
+    test('Python: import flask; flask.jsonify() is near: weak', () {
       final jsonify = fn(
         'src/flask/json/__init__.py',
         'jsonify',
@@ -421,7 +421,7 @@ void main() {
       );
       expect(
         gradeCandidate(app, call('jsonify', 'flask'), jsonify, scope: scope),
-        CallGrade.plausible,
+        CallGrade.weak,
       );
     });
 
@@ -1050,6 +1050,283 @@ void main() {
         );
       });
     }
+  });
+
+  group('round 6: near, values, test cases, namespaces, private', () {
+    ChangeBlock ts(String path, String name, {SymbolKind? kind}) =>
+        fn(path, name, language: 'typescript', kind: kind);
+    FileSymbols tsFile(
+      List<CallRef> calls, {
+      List<ImportRef> imports = const [],
+      List<SymbolDef> defs = const [],
+    }) => FileSymbols(
+      language: 'typescript',
+      defs: [def('main', end: 9), ...defs],
+      calls: calls,
+      imports: imports,
+    );
+
+    test('import * as z from "zod": near is weak, private is unreachable', () {
+      final caller = ts('packages/zod/src/v4/x.ts', 'main');
+      final record = ts('packages/zod/src/core/memoizer.ts', 'record');
+      final files = {
+        'packages/zod/src/v4/x.ts': tsFile(
+          [callAt('record', receiver: 'z', line: 2)],
+          imports: [imp('z', 'zod')],
+        ),
+      };
+      expect(edgesFrom(caller, [record], files), [
+        'packages/zod/src/core/memoizer.ts#record ambiguous',
+      ]);
+      expect(
+        resolveCalls(
+          blocks: [caller, record],
+          files: [
+            FileCalls(
+              path: 'packages/zod/src/v4/x.ts',
+              head: files.values.single,
+              ownerOf: (_, _) => caller.id,
+            ),
+            FileCalls(
+              path: 'packages/zod/src/core/memoizer.ts',
+              ownerOf: (_, _) => null,
+              privateIds: {record.id},
+            ),
+          ],
+        ),
+        isEmpty,
+      );
+    });
+
+    test('import * as z from "../index.js": z.string() is weak', () {
+      final caller = ts('lib/src/v4/a.ts', 'main');
+      expect(
+        gradeCandidate(
+          caller,
+          call('string', 'z'),
+          ts('lib/src/util/x.ts', 'string'),
+          scope: CallerScope(
+            file: CallerFile(
+              path: 'lib/src/v4/a.ts',
+              language: 'typescript',
+              imports: [imp('z', '../index.js')],
+            ),
+          ),
+        ),
+        CallGrade.weak,
+      );
+    });
+
+    test('a test("string") case is never a target', () {
+      final caller = fn(
+        'src/b.test.ts',
+        'main',
+        language: 'typescript',
+        isTest: true,
+      );
+      final testCase = fn(
+        'src/a.test.ts',
+        'string',
+        language: 'typescript',
+        isTest: true,
+      );
+      expect(
+        resolveCalls(
+          blocks: [caller, testCase],
+          files: [
+            FileCalls(
+              path: 'src/b.test.ts',
+              head: tsFile(
+                [callAt('string', receiver: 'z', line: 2)],
+                // `./index.js` is near `src/a.test.ts`: only the flag keeps it out.
+                imports: [imp('z', './index.js')],
+              ),
+              ownerOf: (_, _) => caller.id,
+            ),
+            FileCalls(
+              path: 'src/a.test.ts',
+              ownerOf: (_, _) => null,
+              testCaseIds: {testCase.id},
+            ),
+          ],
+        ),
+        isEmpty,
+      );
+    });
+
+    test('a describe("deepPartial") block shadows nothing', () {
+      final caller = ts('src/partial.test.ts', 'main');
+      final deepPartial = ts('src/helpers.ts', 'deepPartial');
+      expect(
+        edgesFrom(
+          caller,
+          [deepPartial],
+          {
+            'src/partial.test.ts': tsFile(
+              [callAt('deepPartial', line: 2)],
+              imports: [
+                imp('deepPartial', './helpers', original: 'deepPartial'),
+              ],
+              defs: [
+                const SymbolDef(
+                  name: 'deepPartial',
+                  kind: SymbolKind.function,
+                  span: LineSpan(10, 20),
+                  nameLine: 10,
+                  isTestCase: true,
+                ),
+              ],
+            ),
+          },
+        ),
+        ['src/helpers.ts#deepPartial resolved'],
+      );
+    });
+
+    test('test cases are no nearest definer and define no module name', () {
+      final index = TypeIndex.of(
+        const [],
+        files: {
+          'src/a.ts': const FileSymbols(
+            language: 'typescript',
+            defs: [
+              SymbolDef(
+                name: 'build',
+                kind: SymbolKind.function,
+                span: LineSpan(1, 3),
+                nameLine: 1,
+                isTestCase: true,
+              ),
+              SymbolDef(
+                name: 'run',
+                kind: SymbolKind.method,
+                span: LineSpan(5, 6),
+                nameLine: 5,
+                scope: ['T'],
+                isTestCase: true,
+              ),
+            ],
+            calls: [],
+          ),
+        },
+      );
+      expect(index.file('src/a.ts')!.names, isEmpty);
+      expect(index.nearestDefiner({'T'}, 'run'), isNull);
+    });
+
+    test('Rust: App::create().get("/b") is a value, not a module path', () {
+      final caller = fn('examples/hello.rs', 'main');
+      final get = fn('demo/src/app/testing_async.rs', 'get');
+      final scope = CallerScope(
+        file: CallerFile(
+          path: 'examples/hello.rs',
+          language: 'rust',
+          imports: [
+            imp('App', 'demo', original: 'App'),
+            imp('query_params', 'demo', original: 'query_params'),
+          ],
+        ),
+      );
+      for (final receiver in [
+        'App::create()',
+        'App::<Req,Ctx>::create(x)',
+        '_.query_params',
+      ]) {
+        expect(
+          gradeCandidate(caller, path('get', receiver), get, scope: scope),
+          CallGrade.rejected,
+          reason: receiver,
+        );
+      }
+      // A value is still an untyped receiver for methods.
+      expect(
+        gradeCandidate(
+          caller,
+          call('get_header', 'make().headers'),
+          method('src/h.rs', 'Headers', 'get_header'),
+        ),
+        CallGrade.plausible,
+      );
+    });
+
+    test('values and constructed receivers', () {
+      for (final r in [
+        'App::<A,B>::create(x)',
+        'make().b',
+        'xs[0]',
+        '_.params',
+      ]) {
+        expect(prepareReceiver(r).isValue, isTrue, reason: r);
+      }
+      for (final r in ['super()', 'HyperServer::new(app)', 'self.app', 'Foo']) {
+        expect(prepareReceiver(r).isValue, isFalse, reason: r);
+      }
+      expect(
+        prepareReceiver('HyperServer::new(app)').constructed,
+        'HyperServer',
+      );
+    });
+
+    test('{util} from "../core/index.js": util.f() tries ../core/util', () {
+      final caller = ts('src/v4/classic/schemas.ts', 'main');
+      final ownPaths = ts('src/v4/core/util.ts', 'ownPaths');
+      final files = {
+        'src/v4/classic/schemas.ts': tsFile(
+          [callAt('ownPaths', receiver: 'util', line: 2)],
+          imports: [imp('util', '../core/index.js', original: 'util')],
+        ),
+      };
+      expect(edgesFrom(caller, [ownPaths], files), [
+        'src/v4/core/util.ts#ownPaths resolved',
+      ]);
+      expect(
+        gradeCandidate(
+          caller,
+          call('ownPaths', 'util'),
+          ownPaths,
+          scope: CallerScope(
+            file: CallerFile(
+              path: 'src/v4/classic/schemas.ts',
+              language: 'typescript',
+              imports: [imp('util', '../core', original: 'util')],
+            ),
+          ),
+        ),
+        CallGrade.plausible,
+      );
+      expect(namespaceDirectory('./core/index.js'), './core');
+      expect(namespaceDirectory('./core'), './core');
+    });
+
+    test('Default::default() in impl Node reaches Node\'s implementation', () {
+      final caller = fn(
+        'src/node.rs',
+        'new',
+        scope: ['Node'],
+        kind: SymbolKind.method,
+      );
+      expect(
+        edgesFrom(
+          caller,
+          [
+            method('src/node.rs', 'Node', 'default', qualifier: 'Default'),
+            method('src/other.rs', 'Other', 'default', qualifier: 'Default'),
+          ],
+          {
+            'src/node.rs': FileSymbols(
+              language: 'rust',
+              defs: [
+                def('new', kind: SymbolKind.method, scope: ['Node'], end: 3),
+              ],
+              calls: [
+                callAt('default', receiver: 'Default', viaPath: true, line: 2),
+              ],
+            ),
+          },
+        ),
+        ['src/node.rs#Node.default@Default ambiguous'],
+      );
+    });
   });
 
   test('base-side calls use the base side\'s imports', () {

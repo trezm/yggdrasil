@@ -17,6 +17,8 @@ final class FileCalls {
     this.head,
     this.path,
     this.previousPath,
+    this.testCaseIds = const {},
+    this.privateIds = const {},
   });
 
   /// The calls, bindings and definitions of [attribution]'s file.
@@ -24,7 +26,9 @@ final class FileCalls {
     : ownerOf = attribution.ownerOf,
       inCallable = attribution.inCallable,
       path = attribution.change.path,
-      previousPath = attribution.change.previousPath;
+      previousPath = attribution.change.previousPath,
+      testCaseIds = attribution.testCaseIds,
+      privateIds = attribution.privateIds;
 
   final BlockOwner ownerOf;
 
@@ -41,6 +45,13 @@ final class FileCalls {
 
   /// The base path of a renamed file.
   final String? previousPath;
+
+  /// Blocks of the file that are test cases defined by a call: never call
+  /// targets.
+  final Set<String> testCaseIds;
+
+  /// Blocks of the file whose definitions no other file can reach.
+  final Set<String> privateIds;
 
   FileSymbols? on(DiffSide side) => side == DiffSide.base ? base : head;
 
@@ -61,7 +72,8 @@ final class FileCalls {
 ///
 /// Calls of each side are resolved against the definitions, imports and
 /// bindings of that side. [types], when given, replaces the index of each
-/// side's parsed files.
+/// side's parsed files (and the private blocks of [files]). Test cases
+/// ([FileCalls.testCaseIds]) are never targets.
 List<CallEdge> resolveCalls({
   required List<ChangeBlock> blocks,
   required List<FileCalls> files,
@@ -79,9 +91,13 @@ List<CallEdge> resolveCalls({
           for (final f in files)
             if ((f.pathOn(side), f.on(side)) case (final p?, final s?)) p: s,
         },
+        privateBlocks: {for (final f in files) ...f.privateIds},
       );
+  final testCases = {for (final f in files) ...f.testCaseIds};
   final byId = {for (final b in blocks) b.id: b};
-  final callables = blocks.where((b) => b.kind == BlockKind.callable);
+  final callables = blocks.where(
+    (b) => b.kind == BlockKind.callable && !testCases.contains(b.id),
+  );
   final headResolver = resolverFactory(
     callables.where((b) => b.headSpan != null),
     indexOf(DiffSide.head),

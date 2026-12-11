@@ -4,7 +4,12 @@ library;
 
 /// A call receiver after normalisation.
 final class PreparedReceiver {
-  const PreparedReceiver(this.text, this.segments, {this.constructed});
+  const PreparedReceiver(
+    this.text,
+    this.segments, {
+    this.constructed,
+    this.isValue = false,
+  });
 
   /// The normalised receiver text; empty when nothing nameable is left.
   final String text;
@@ -16,6 +21,12 @@ final class PreparedReceiver {
   /// `Foo()`, `Foo::new()`), qualified segments joined with `.` like a
   /// declared type (`render.JSON`); null otherwise.
   final String? constructed;
+
+  /// Whether the receiver is a value of unknown type (§1.2, "Values"): the
+  /// result of a call or an index that does not construct its value
+  /// (`App::create(x)`, `make().b`, `xs[0]`), or one with an unread part
+  /// (`_.params`). `super()` is not a value.
+  final bool isValue;
 
   /// The last segment, or `''`.
   String get last => segments.isEmpty ? '' : segments.last;
@@ -55,6 +66,7 @@ PreparedReceiver prepareReceiver(String receiver) {
 
   String? constructed;
   var outermost = true;
+  var called = false;
   var changed = true;
   while (changed && r.isNotEmpty) {
     changed = false;
@@ -69,6 +81,7 @@ PreparedReceiver prepareReceiver(String receiver) {
         final head = r.substring(0, open);
         if (outermost) constructed = _constructedType(head, last, isNew);
         outermost = false;
+        called = true;
         r = head;
         changed = true;
       }
@@ -86,7 +99,16 @@ PreparedReceiver prepareReceiver(String receiver) {
     // `new Foo` without an argument list.
     constructed = segments.join('.');
   }
-  return PreparedReceiver(r, segments, constructed: constructed);
+  final isValue =
+      constructed == null &&
+      r != 'super' &&
+      (called || r.contains('(') || r.contains('[') || segments.contains('_'));
+  return PreparedReceiver(
+    r,
+    segments,
+    constructed: constructed,
+    isValue: isValue,
+  );
 }
 
 /// The constructed type when a receiver is [head] followed by a call (`)`)

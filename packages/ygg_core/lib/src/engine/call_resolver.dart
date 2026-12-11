@@ -82,6 +82,8 @@ final class CallerFile {
     for (final d in defs) {
       if (d.span.end <= callableEnd) continue;
       if (d.kind.isCallable) callableEnd = d.span.end;
+      // A test case's name is a description: it shadows nothing.
+      if (d.isTestCase) continue;
       if (d.kind.isContainer || (d.kind.isCallable && !isMethodKind(d.kind))) {
         (_defs[d.name] ??= []).add(d);
       }
@@ -385,11 +387,14 @@ final class _Grading {
           : _rejected;
     }
     final first = constructed == null ? segments.first : '';
-    final imports = constructed == null && !scope.isLocal(first)
+    // A value names no module: its first segment is not looked up.
+    final imports =
+        constructed == null && !receiver.isValue && !scope.isLocal(first)
         ? (file?.importsNamed(first) ?? const <ImportRef>[])
         : const <ImportRef>[];
     // Row 11, through a module.
     if (_isConstructorOf(target, call.name)) {
+      if (receiver.isValue) return _rejected;
       return _moduleCall(segments, imports, constructor: true) ?? _rejected;
     }
     if (target.name != call.name) return _rejected;
@@ -409,6 +414,8 @@ final class _Grading {
     }
     // A constructed receiver is typed: rows 25-28.
     if (constructed != null) return _typed([constructed]);
+    // A value names no module and no type: rows 29-32.
+    if (receiver.isValue) return _untyped(last);
 
     // Aliases: an imported identifier compares by its original name.
     final named = segments.length == 1
@@ -433,7 +440,10 @@ final class _Grading {
     }
     // Row 22.
     if (method && last == target.qualifier) {
-      return universalTraits.contains(last) ? _rejected : CallGrade.weak;
+      final own = caller.scope.isEmpty ? null : caller.scope.last;
+      return universalTraits.contains(last) && innermost != own
+          ? _rejected
+          : CallGrade.weak;
     }
     // Row 23.
     if (call.viaPath || startsUpperCase(named)) return _rejected;
@@ -483,6 +493,18 @@ final class _Grading {
         final module = extendModule(language, i.source, [original, ...rest]);
         final grade = _gradeModule(module, name);
         if (grade != _rejected) grades.add(grade);
+      } else if (jsLanguages.contains(language) &&
+          (!method || constructor) &&
+          !types.isPrivate(target.id)) {
+        // A namespace re-exported from a sibling file: `{util}` from
+        // `./core/index.js` is tried as `./core/util`.
+        final module = extendModule(language, namespaceDirectory(i.source), [
+          original,
+          ...rest,
+        ]);
+        if (_match(module) == ImportMatch.exact) {
+          grades.add(CallGrade.plausible);
+        }
       }
     }
     return grades.isEmpty ? null : _best(grades);
@@ -492,14 +514,16 @@ final class _Grading {
   /// [name] there: exact / near / not at all. When [module] names a parsed
   /// file that defines [name] itself, only that definition qualifies.
   CallGrade _gradeModule(String module, String name) {
+    if (types.isPrivate(target.id)) return _rejected;
     final exact = types.exactFiles(language, callerPath, module);
     final definers = exact.where((f) => f.names.contains(name));
     if (definers.isNotEmpty && !definers.any((f) => f.path == targetPath)) {
       return _rejected;
     }
+    // A near match is a guess: never better than weak.
     return switch (_match(module)) {
       ImportMatch.exact => CallGrade.strong,
-      ImportMatch.near => CallGrade.plausible,
+      ImportMatch.near => CallGrade.weak,
       ImportMatch.none => _rejected,
     };
   }
