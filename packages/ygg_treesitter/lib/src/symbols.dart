@@ -28,6 +28,9 @@ final symbolCaptureNames = {
   'definition.supertype',
   'definition.test',
   'definition.overload',
+  'definition.exported',
+  'export.name',
+  'module',
   'binding.name',
   'binding.type',
   'binding.type.factory',
@@ -81,6 +84,8 @@ FileSymbols extractSymbols({
   final imports = ImportCollector(source, language.scopeSeparator);
   final excludedCalls = <int>{};
   String? package;
+  var isModule = false;
+  final exportedNames = <String>{};
 
   for (final match in result.matches) {
     Capture? name;
@@ -104,6 +109,7 @@ FileSymbols extractSymbols({
     int? ownerEnd;
     var isTest = false;
     var isOverload = false;
+    var isExported = false;
     var isMacro = false;
     final import = ImportCaptures();
     for (final capture in match.captures) {
@@ -164,6 +170,12 @@ FileSymbols extractSymbols({
           isTest = true;
         case _RoleType.overload:
           isOverload = true;
+        case _RoleType.exported:
+          isExported = true;
+        case _RoleType.exportName:
+          exportedNames.add(source.slice(capture.startByte, capture.endByte));
+        case _RoleType.module:
+          isModule = true;
         case _RoleType.callMacro:
           isMacro = true;
         case _RoleType.callExcluded:
@@ -203,6 +215,7 @@ FileSymbols extractSymbols({
       def.qualifier ??= qualifier;
       if (isTest) def.isTest = true;
       if (isOverload) def.isOverload = true;
+      if (isExported) def.isExported = true;
       for (final supertype in supertypes) {
         def.supertypes[supertype.startByte] = supertype;
       }
@@ -238,21 +251,19 @@ FileSymbols extractSymbols({
       }
     }
 
-    if (callName != null &&
-        (callArguments == null ||
-            _directlyApplied(
-              source,
+    final tokenCall = callName != null && callArguments != null
+        ? _readTokenCall(source, callName, callArguments)
+        : null;
+    if (callName != null && (callArguments == null || tokenCall != null)) {
+      final call = tokenCall == null
+          ? _Call(
               callName,
-              callArguments,
-              hasReceiver: receivers.isNotEmpty,
-            ))) {
-      final call = _Call(
-        callName,
-        match.pattern,
-        receivers,
-        viaPath: viaPath,
-        isMacro: isMacro,
-      );
+              match.pattern,
+              receivers,
+              viaPath: viaPath,
+              isMacro: isMacro,
+            )
+          : _Call.read(callName, match.pattern, tokenCall);
       final existing = calls[callName.startByte];
       if (existing == null || call.preferredOver(existing)) {
         calls[callName.startByte] = call;
@@ -267,6 +278,7 @@ FileSymbols extractSymbols({
     source,
     defs.values.where((d) => d.kind != null).toList(),
     _LeadingRows(source, leading),
+    exportedNames: isModule ? exportedNames : null,
   );
   final callRefs =
       calls.values
@@ -291,40 +303,80 @@ FileSymbols extractSymbols({
   );
 }
 
-/// Whether [arguments] is a parenthesised group directly after [name], with
-/// nothing but whitespace between: `f (x)` in a token tree, not `f, (x)`.
-/// Without a receiver, the name must not follow a `.` or `:` either (the
-/// `g` of `x.f().g()`, whose receiver the query could not capture), nor the
-/// keyword `fn` (a function defined inside the tokens).
-bool _directlyApplied(
+/// A call read from unparsed tokens (Rust macro arguments): its receiver
+/// range in bytes, whether an unread part precedes it (written `_`), and
+/// whether the last separator is `::`.
+typedef _TokenCall = ({int? start, int? end, bool unread, bool viaPath});
+
+/// Reads a call among tokens: [arguments] must be a `(` group directly after
+/// [name], and a name after the keyword `fn` is a definition, not a call.
+/// The receiver extends leftwards over identifiers joined by `.` or `::`;
+/// where the chain continues past something unreadable (`)`, `]`, `?`, a
+/// literal), the unread part is `_`: `make(x).params.get(…)` → `_.params`.
+_TokenCall? _readTokenCall(
   SourceText source,
   Capture name,
-  Capture arguments, {
-  required bool hasReceiver,
-}) {
+  Capture arguments,
+) {
   final bytes = source.utf8;
-  if (!hasReceiver) {
+  if (arguments.startByte >= bytes.length ||
+      bytes[arguments.startByte] != 0x28) {
+    return null;
+  }
+  for (var b = name.endByte; b < arguments.startByte; b++) {
+    if (!_isSpaceByte(bytes[b])) return null;
+  }
+
+  // The separator before [end] (exclusive), as its start, or -1.
+  int separatorBefore(int end) {
+    var b = end - 1;
+    while (b >= 0 && _isSpaceByte(bytes[b])) {
+      b--;
+    }
+    if (b < 0) return -1;
+    if (bytes[b] == 0x2E && (b == 0 || bytes[b - 1] != 0x2E)) return b;
+    if (bytes[b] == 0x3A && b > 0 && bytes[b - 1] == 0x3A) return b - 1;
+    return -1;
+  }
+
+  final first = separatorBefore(name.startByte);
+  if (first < 0) {
     var b = name.startByte - 1;
     while (b >= 0 && _isSpaceByte(bytes[b])) {
       b--;
     }
-    if (b >= 0 && (bytes[b] == 0x2E || bytes[b] == 0x3A)) return false;
-    // `fn name(…)` in a token tree defines `name`.
+    // `fn name(…)` defines `name`.
     if (b >= 1 &&
         bytes[b] == 0x6E &&
         bytes[b - 1] == 0x66 &&
         (b < 2 || !_isWordByte(bytes[b - 2]))) {
-      return false;
+      return null;
     }
+    return (start: null, end: null, unread: false, viaPath: false);
   }
-  if (arguments.startByte >= bytes.length ||
-      bytes[arguments.startByte] != 0x28) {
-    return false;
+  final viaPath = bytes[first] == 0x3A;
+  var separator = first;
+  while (true) {
+    var b = separator - 1;
+    while (b >= 0 && _isSpaceByte(bytes[b])) {
+      b--;
+    }
+    var wordStart = b + 1;
+    while (wordStart > 0 && _isWordByte(bytes[wordStart - 1])) {
+      wordStart--;
+    }
+    final isIdentifier =
+        wordStart <= b && !(bytes[wordStart] >= 0x30 && bytes[wordStart] <= 0x39);
+    if (!isIdentifier) {
+      // Something unreadable continues the chain: `_` stands for it.
+      return (start: separator, end: first, unread: true, viaPath: viaPath);
+    }
+    final next = separatorBefore(wordStart);
+    if (next < 0) {
+      return (start: wordStart, end: first, unread: false, viaPath: viaPath);
+    }
+    separator = next;
   }
-  for (var b = name.endByte; b < arguments.startByte; b++) {
-    if (!_isSpaceByte(bytes[b])) return false;
-  }
-  return true;
 }
 
 bool _isSpaceByte(int c) => c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D;
@@ -340,8 +392,9 @@ List<SymbolDef> _resolveDefinitions(
   LanguageSpec language,
   SourceText source,
   List<_Def> sorted,
-  _LeadingRows leading,
-) {
+  _LeadingRows leading, {
+  required Set<String>? exportedNames,
+}) {
   sorted.sort((a, b) {
     final byStart = a.start.compareTo(b.start);
     if (byStart != 0) return byStart;
@@ -447,6 +500,15 @@ List<SymbolDef> _resolveDefinitions(
           }();
 
     final name = def.nameText(source);
+    // In a module (`exportedNames` non-null), a top-level function, type or
+    // variable that nothing exports cannot be reached from another file.
+    final isPrivate =
+        exportedNames != null &&
+        parent == null &&
+        !def.isTest &&
+        !def.isExported &&
+        _privateKinds.contains(kind) &&
+        !exportedNames.contains(name);
     result.add(
       SymbolDef(
         name: name,
@@ -458,6 +520,8 @@ List<SymbolDef> _resolveDefinitions(
         supertypes: kind == SymbolKind.type || kind == SymbolKind.interface
             ? def.supertypeNames(source)
             : const [],
+        isTestCase: def.isTest,
+        isPrivate: isPrivate,
         qualifiedName: [
           ...scope,
           name,
@@ -476,6 +540,14 @@ List<SymbolDef> _resolveDefinitions(
   });
   return [for (final i in order) result[i]];
 }
+
+/// Kinds of top-level definitions that `isPrivate` applies to.
+const _privateKinds = {
+  SymbolKind.function,
+  SymbolKind.type,
+  SymbolKind.constant,
+  SymbolKind.variable,
+};
 
 /// Removes the `@definition.overload` signatures that a same-named
 /// definition directly below absorbs (TypeScript overloads above their
@@ -581,6 +653,9 @@ enum _RoleType {
   typeParameterOwner,
   test,
   overload,
+  exported,
+  exportName,
+  module,
   callMacro,
   callExcluded,
   importName,
@@ -616,6 +691,9 @@ final class _Role {
     'type_parameter.owner' => const _Role(_RoleType.typeParameterOwner),
     'definition.test' => const _Role(_RoleType.test),
     'definition.overload' => const _Role(_RoleType.overload),
+    'definition.exported' => const _Role(_RoleType.exported),
+    'export.name' => const _Role(_RoleType.exportName),
+    'module' => const _Role(_RoleType.module),
     'call.macro' => const _Role(_RoleType.callMacro),
     'call.excluded' => const _Role(_RoleType.callExcluded),
     'import.name' => const _Role(_RoleType.importName),
@@ -663,6 +741,9 @@ final class _Def {
 
   /// A signature that a directly following same-named implementation absorbs.
   bool isOverload = false;
+
+  /// Exported by its own declaration (`export function f`).
+  bool isExported = false;
 
   /// `@definition.supertype` nodes by start byte.
   final supertypes = <int, Capture>{};
@@ -718,12 +799,23 @@ final class _Call {
            ? null
            : receivers.map((c) => c.endByte).reduce((a, b) => a > b ? a : b);
 
+  _Call.read(this.name, this.pattern, _TokenCall call)
+    : viaPath = call.viaPath,
+      isMacro = false,
+      receiverStart = call.start,
+      receiverEnd = call.end,
+      unread = call.unread;
+
   final Capture name;
   final int pattern;
   final bool viaPath;
   final bool isMacro;
   final int? receiverStart;
   final int? receiverEnd;
+
+  /// An unread part precedes the receiver range (it then starts with its
+  /// separator): written `_`.
+  bool unread = false;
 
   /// Several matches can capture the same callee (e.g. receiver chains of
   /// different lengths): the widest receiver wins, then the later pattern.
@@ -750,7 +842,8 @@ final class _Call {
       name: source.slice(name.startByte, name.endByte),
       receiver: receiverStart == null
           ? null
-          : receiverText(source.slice(receiverStart!, receiverEnd!)),
+          : '${unread ? '_' : ''}'
+                '${receiverText(source.slice(receiverStart!, receiverEnd!))}',
       viaPath: viaPath,
       isMacro: isMacro,
       line: row + 1,

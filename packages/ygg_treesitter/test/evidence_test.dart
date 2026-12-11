@@ -77,6 +77,7 @@ void main() {
         '18:4-10 assert',
         '18:17-22 self → ready',
         '18:33-37 list → iter',
+        '18:40-45 _ → count',
         '29:42-45 Mutex ::→ new',
       ]);
     });

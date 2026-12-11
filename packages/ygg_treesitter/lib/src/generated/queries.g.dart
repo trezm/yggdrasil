@@ -1142,8 +1142,8 @@ const queries = <String, String>{
 ((assignment_expression
   left: [(identifier) (member_expression)] @_exports
   right: (object [
-    (method_definition name: (_) @definition.name) @definition.function
-    (pair key: (_) @definition.name value: [(arrow_function) (function_expression) (generator_function)]) @definition.function]))
+    (method_definition name: (_) @definition.name) @definition.function @definition.exported
+    (pair key: (_) @definition.name value: [(arrow_function) (function_expression) (generator_function)]) @definition.function @definition.exported]))
   (#any-of? @_exports "exports" "module.exports"))
 
 ; Functions assigned to properties, the CommonJS/prototype style. The value
@@ -1190,14 +1190,14 @@ const queries = <String, String>{
     (arrow_function) (function_expression) (generator_function)
     (assignment_expression
       right: [(arrow_function) (function_expression) (generator_function)])]
-  (#any-of? @_exports "exports" "module.exports")) @definition.function
+  (#any-of? @_exports "exports" "module.exports")) @definition.function @definition.exported
 ; `module.exports = function name() {}`: named after the function itself.
 (assignment_expression
   left: (member_expression) @_exports
   right: [
     (function_expression name: (identifier) @definition.name)
     (generator_function name: (identifier) @definition.name)]
-  (#eq? @_exports "module.exports")) @definition.function
+  (#eq? @_exports "module.exports")) @definition.function @definition.exported
 
 ; Wrappers that belong to the definition: `export`, and the `const`/`let`
 ; statement around a single declarator.
@@ -1304,6 +1304,42 @@ const queries = <String, String>{
     function: (identifier) @_require
     arguments: (arguments . (string (string_fragment) @import.source) .)))
   (#eq? @_require "require"))
+
+; Module files and what they export (`SymbolDef.isPrivate`, README.md): a
+; file with an import, export, `require(…)`, `module.exports` or `exports.x`
+; is a module; `@definition.exported` marks a definition exported by its own
+; declaration, `@export.name` a top-level name exported elsewhere.
+(import_statement) @module
+(export_statement) @module
+((call_expression function: (identifier) @_require) @module
+  (#eq? @_require "require"))
+((member_expression object: (identifier) @_module property: (property_identifier) @_exports) @module
+  (#eq? @_module "module")
+  (#eq? @_exports "exports"))
+((member_expression object: (identifier) @_exports) @module
+  (#eq? @_exports "exports"))
+(export_statement declaration: (_ name: (_) @definition.name)) @definition.exported
+(export_statement
+  declaration: [
+    (lexical_declaration (variable_declarator name: (_) @definition.name))
+    (variable_declaration (variable_declarator name: (_) @definition.name))]) @definition.exported
+(export_statement "default" @definition.name) @definition.exported
+(export_statement value: (identifier) @export.name)
+(export_statement !source (export_clause (export_specifier name: (_) @export.name)))
+((assignment_expression
+  left: (member_expression) @_exports
+  right: (identifier) @export.name)
+  (#eq? @_exports "module.exports"))
+((assignment_expression
+  left: (member_expression object: [(identifier) (member_expression)] @_exports)
+  right: (identifier) @export.name)
+  (#any-of? @_exports "exports" "module.exports"))
+((assignment_expression
+  left: [(identifier) (member_expression)] @_exports
+  right: (object [
+    (shorthand_property_identifier) @export.name
+    (pair value: (identifier) @export.name)]))
+  (#any-of? @_exports "exports" "module.exports"))
 ''',
   'python/highlights.scm': r'''
 ; Syntax highlighting query for python.
@@ -1740,6 +1776,14 @@ const queries = <String, String>{
 
 (mod_item name: (identifier) @definition.name) @definition.module
 (macro_definition name: (identifier) @definition.name) @definition.macro
+; `#[proc_macro] fn m(…)` is invoked as `m!(…)`: a macro. Doc comments and
+; other attributes may stand between the attribute and the function.
+((attribute_item (attribute (identifier) @_attribute))
+  .
+  [(attribute_item) (line_comment) (block_comment)]*
+  .
+  (function_item name: (identifier) @definition.name) @definition.macro
+  (#eq? @_attribute "proc_macro"))
 
 (const_item name: (identifier) @definition.name) @definition.constant
 (static_item name: (identifier) @definition.name) @definition.constant
@@ -1768,13 +1812,12 @@ const queries = <String, String>{
   macro: (scoped_identifier path: (_) @call.receiver.path name: (identifier) @call.name)) @call.macro
 
 ; Calls inside macro arguments, which tree-sitter leaves as token trees:
-; `f(…)`, `x.f(…)` and `A::f(…)` in the arguments (receivers and paths of one
-; segment), up to three token-tree levels deep. `default` is a keyword token
-; there. `@call.arguments` must directly follow the name and open with `(`;
-; a name after `fn` is a definition, not a call. The tokens of template macros
-; (`quote!` and friends) are generated code, not calls of the enclosing
-; function. Macro definitions are not invocations, so `macro_rules!` bodies
-; stay out.
+; `f(…)`, `x.f(…)` and `A::f(…)`, up to three token-tree levels deep. Dart
+; checks that `@call.arguments` is a `(` group directly after the name, drops
+; a name after `fn` (a definition), and reads the receiver chain from the
+; tokens (README.md). `default` is a keyword token there. The tokens of
+; template macros (`quote!` and friends) are generated code, not calls of the
+; enclosing function. `macro_rules!` bodies are not invocations and stay out.
 ((macro_invocation
   macro: (_) @_macro
   (token_tree [(identifier) "default"] @call.name . (token_tree) @call.arguments))
@@ -1786,36 +1829,6 @@ const queries = <String, String>{
 ((macro_invocation
   macro: (_) @_macro
   (token_tree (token_tree (token_tree [(identifier) "default"] @call.name . (token_tree) @call.arguments))))
-  (#not-match? @_macro "(^|::)(quote|quote_spanned|parse_quote|parse_quote_spanned)$"))
-((macro_invocation
-  macro: (_) @_macro
-  (token_tree
-    [(identifier) (self)] @call.receiver . "." . [(identifier) "default"] @call.name . (token_tree) @call.arguments))
-  (#not-match? @_macro "(^|::)(quote|quote_spanned|parse_quote|parse_quote_spanned)$"))
-((macro_invocation
-  macro: (_) @_macro
-  (token_tree (token_tree
-    [(identifier) (self)] @call.receiver . "." . [(identifier) "default"] @call.name . (token_tree) @call.arguments)))
-  (#not-match? @_macro "(^|::)(quote|quote_spanned|parse_quote|parse_quote_spanned)$"))
-((macro_invocation
-  macro: (_) @_macro
-  (token_tree (token_tree (token_tree
-    [(identifier) (self)] @call.receiver . "." . [(identifier) "default"] @call.name . (token_tree) @call.arguments))))
-  (#not-match? @_macro "(^|::)(quote|quote_spanned|parse_quote|parse_quote_spanned)$"))
-((macro_invocation
-  macro: (_) @_macro
-  (token_tree
-    [(identifier) (self) (super) (crate)] @call.receiver.path . "::" . [(identifier) "default"] @call.name . (token_tree) @call.arguments))
-  (#not-match? @_macro "(^|::)(quote|quote_spanned|parse_quote|parse_quote_spanned)$"))
-((macro_invocation
-  macro: (_) @_macro
-  (token_tree (token_tree
-    [(identifier) (self) (super) (crate)] @call.receiver.path . "::" . [(identifier) "default"] @call.name . (token_tree) @call.arguments)))
-  (#not-match? @_macro "(^|::)(quote|quote_spanned|parse_quote|parse_quote_spanned)$"))
-((macro_invocation
-  macro: (_) @_macro
-  (token_tree (token_tree (token_tree
-    [(identifier) (self) (super) (crate)] @call.receiver.path . "::" . [(identifier) "default"] @call.name . (token_tree) @call.arguments))))
   (#not-match? @_macro "(^|::)(quote|quote_spanned|parse_quote|parse_quote_spanned)$"))
 
 ; Supertraits: `trait A: B + fmt::Debug`.
@@ -2528,8 +2541,8 @@ const queries = <String, String>{
 ((assignment_expression
   left: [(identifier) (member_expression)] @_exports
   right: (object [
-    (method_definition name: (_) @definition.name) @definition.function
-    (pair key: (_) @definition.name value: [(arrow_function) (function_expression) (generator_function)]) @definition.function]))
+    (method_definition name: (_) @definition.name) @definition.function @definition.exported
+    (pair key: (_) @definition.name value: [(arrow_function) (function_expression) (generator_function)]) @definition.function @definition.exported]))
   (#any-of? @_exports "exports" "module.exports"))
 
 ; Functions assigned to properties, the CommonJS/prototype style. The value
@@ -2576,14 +2589,14 @@ const queries = <String, String>{
     (arrow_function) (function_expression) (generator_function)
     (assignment_expression
       right: [(arrow_function) (function_expression) (generator_function)])]
-  (#any-of? @_exports "exports" "module.exports")) @definition.function
+  (#any-of? @_exports "exports" "module.exports")) @definition.function @definition.exported
 ; `module.exports = function name() {}`: named after the function itself.
 (assignment_expression
   left: (member_expression) @_exports
   right: [
     (function_expression name: (identifier) @definition.name)
     (generator_function name: (identifier) @definition.name)]
-  (#eq? @_exports "module.exports")) @definition.function
+  (#eq? @_exports "module.exports")) @definition.function @definition.exported
 
 ; Wrappers that belong to the definition: `export`, `declare`, and the
 ; `const`/`let` statement around a single declarator.
@@ -2713,5 +2726,41 @@ const queries = <String, String>{
     arguments: (arguments . (string (string_fragment) @import.source) .)))
   (#eq? @_require "require"))
 (import_require_clause (identifier) @import.name source: (string (string_fragment) @import.source))
+
+; Module files and what they export (`SymbolDef.isPrivate`, README.md): a
+; file with an import, export, `require(…)`, `module.exports` or `exports.x`
+; is a module; `@definition.exported` marks a definition exported by its own
+; declaration, `@export.name` a top-level name exported elsewhere.
+(import_statement) @module
+(export_statement) @module
+((call_expression function: (identifier) @_require) @module
+  (#eq? @_require "require"))
+((member_expression object: (identifier) @_module property: (property_identifier) @_exports) @module
+  (#eq? @_module "module")
+  (#eq? @_exports "exports"))
+((member_expression object: (identifier) @_exports) @module
+  (#eq? @_exports "exports"))
+(export_statement declaration: (_ name: (_) @definition.name)) @definition.exported
+(export_statement
+  declaration: [
+    (lexical_declaration (variable_declarator name: (_) @definition.name))
+    (variable_declaration (variable_declarator name: (_) @definition.name))]) @definition.exported
+(export_statement "default" @definition.name) @definition.exported
+(export_statement value: (identifier) @export.name)
+(export_statement !source (export_clause (export_specifier name: (_) @export.name)))
+((assignment_expression
+  left: (member_expression) @_exports
+  right: (identifier) @export.name)
+  (#eq? @_exports "module.exports"))
+((assignment_expression
+  left: (member_expression object: [(identifier) (member_expression)] @_exports)
+  right: (identifier) @export.name)
+  (#any-of? @_exports "exports" "module.exports"))
+((assignment_expression
+  left: [(identifier) (member_expression)] @_exports
+  right: (object [
+    (shorthand_property_identifier) @export.name
+    (pair value: (identifier) @export.name)]))
+  (#any-of? @_exports "exports" "module.exports"))
 ''',
 };

@@ -52,7 +52,8 @@ Future<void> main(List<String> args) async {
         : '  : ${def.supertypes.join(', ')}';
     stdout.writeln(
       '  ${def.span}  ${def.kind.name.padRight(11)} ${def.qualifiedName}'
-      '$qualifier$supertypes  (name L${def.nameLine})',
+      '$qualifier$supertypes  (name L${def.nameLine})'
+      '${def.isTestCase ? '  [test]' : ''}${def.isPrivate ? '  [private]' : ''}',
     );
   }
   stdout.writeln('bindings:');

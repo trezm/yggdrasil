@@ -57,7 +57,10 @@ tree, the definitions and the calls of a file.
 | `@definition.qualifier` | The `SymbolDef.qualifier` (trait of a Rust impl, name of a Dart extension), reduced like `.name.type`. |
 | `@definition.extent` | Widens the extent of the definition with the same name node (Python decorators, `export`, Dart's sibling function bodies). |
 | `@definition.supertype` | A type the definition extends, implements, mixes in or embeds; several per definition, each reduced like `.name.type`. Reported for types and interfaces only. |
-| `@definition.test` | Flag: a test suite, case or hook (JS `describe`/`it`/`beforeEach`). Its `qualifiedName` joins the levels with ` › ` (`req › .fresh › should return true`). |
+| `@definition.test` | Flag: a test suite, case or hook (JS `describe`/`it`/`beforeEach`): `isTestCase`, and its `qualifiedName` joins the levels with ` › ` (`req › .fresh › should return true`). |
+| `@definition.exported` | Flag: the definition is exported by its own declaration (`export function f`, `exports.f = function …`). |
+| `@export.name` | A name exported elsewhere (`export { a, b as c }`, `module.exports = { f }`, `exports.f = f`). |
+| `@module` | Any node that makes the file a module (an import, export, `require(…)`, `module.exports`). In a module, a top-level function, type, constant or variable that is neither `@definition.exported` nor named by an `@export.name` gets `isPrivate`. |
 | `@definition.overload` | Flag: a signature (TS overload) that a same-named definition directly below, separated only by blank and leading lines, absorbs: the implementation's span starts at the first signature. Without an implementation the signatures stay definitions. |
 | `@leading` | Comments, attributes, annotations, decorators. A line made only of such nodes, directly above a definition, joins its span; a blank line stops it. |
 | `@call.name` | Callee name node. |
@@ -65,7 +68,7 @@ tree, the definitions and the calls of a file.
 | `@call.receiver.path` | Same, and sets `CallRef.viaPath` (Rust `a::b::f()`). |
 | `@call.macro` | Flag: the call is a macro invocation (`CallRef.isMacro`). |
 | `@call.excluded` | A callee name node that is not a call (a test framework call that defines a block). Calls with that name node are dropped. |
-| `@call.arguments` | Optional: the argument group of a call found in unparsed tokens (Rust macro token trees). The call counts only if the group opens with `(` directly after the name, and, without a receiver, the name does not follow `.`, `:` or the keyword `fn`. |
+| `@call.arguments` | Optional: the argument group of a call found in unparsed tokens (Rust macro token trees). The call counts only if the group opens with `(` directly after the name and the name does not follow the keyword `fn`. Its receiver is read from the tokens leftwards over identifiers joined by `.` or `::` (`viaPath` from the last separator); an unreadable part before the chain (`)`, `]`, `?`, a literal) is written `_` (`make(x).params.get(…)` → `_.params`). |
 | `@binding.name` | A name bound to a value: parameter, local, receiver, loop/pattern/catch variable, file-level variable. Merged by name node. |
 | `@binding.type` | Its declared type, or the type an initialiser makes evident (`Foo(…)`, `new Foo()`, `Foo::new()`, `Foo{}`); several nodes span first to last. Reduced to the type names, outermost first, each keeping a written package or module qualifier joined with `.` (`&mut App<R, T>` → `App, R, T`; `fs::File` → `fs.File`); arrays, slices and function types give none. Only used when the match binds one name; of several matches the widest type wins. |
 | `@binding.type.factory` | Instead of `.type`: a factory callee whose leading `New` is dropped, qualifier kept (Go `pkg.NewFoo()` → `pkg.Foo`). |
