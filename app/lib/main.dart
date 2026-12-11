@@ -13,7 +13,6 @@ import 'src/session/review_spec.dart';
 import 'src/session/session_store.dart';
 
 /// Starts the app; the arguments are described by [launchUsage].
-/// --sample]`; see [launchUsage].
 Future<void> main(List<String> args) async {
   var request = parseLaunchArguments(args);
   if (request is LaunchLocal) request = await resolveLocalLaunch(request);
