@@ -93,17 +93,48 @@ final class SourceText {
   /// UTF-16 column of byte column [byteColumn] in [row].
   int column(int row, int byteColumn) {
     if (_lineAscii[row]) return byteColumn;
-    final start = _lineStartUnits[row];
-    var unit = start;
-    var bytes = 0;
-    while (bytes < byteColumn && unit < text.length) {
+    final lineUnit = _lineStartUnits[row];
+    final lineByte = _lineStartBytes[row];
+    final target = lineByte + byteColumn;
+    // Start from the nearest checkpoint at or before the target within the
+    // line, so a column costs O(checkpoint interval), not O(line length).
+    var unit = lineUnit;
+    var byte = lineByte;
+    final checkpoint = _checkpoints[target >> _checkpointShift];
+    final checkpointByte = checkpoint >> 32;
+    if (checkpointByte >= lineByte && checkpointByte <= target) {
+      byte = checkpointByte;
+      unit = checkpoint & 0xFFFFFFFF;
+    }
+    while (byte < target && unit < text.length) {
       final width = _utf8Width(unit);
-      if (bytes + width > byteColumn) break;
-      bytes += width;
+      if (byte + width > target) break;
+      byte += width;
       unit += width == 4 ? 2 : 1;
     }
-    return unit - start;
+    return unit - lineUnit;
   }
+
+  static const _checkpointShift = 6;
+
+  /// For every block of 2^[_checkpointShift] bytes: the byte offset (high 32
+  /// bits) and UTF-16 offset (low 32 bits) of the first character starting
+  /// in the block, or of the block's last character start before it.
+  late final Int64List _checkpoints = () {
+    final checkpoints = Int64List((utf8.length >> _checkpointShift) + 1);
+    var byte = 0;
+    var unit = 0;
+    for (var block = 0; block < checkpoints.length; block++) {
+      final blockStart = block << _checkpointShift;
+      while (byte < blockStart && unit < text.length) {
+        final width = _utf8Width(unit);
+        byte += width;
+        unit += width == 4 ? 2 : 1;
+      }
+      checkpoints[block] = (byte << 32) | unit;
+    }
+    return checkpoints;
+  }();
 
   /// UTF-16 offset of UTF-8 offset [byte].
   int unitOffset(int byte) {

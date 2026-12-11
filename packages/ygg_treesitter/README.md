@@ -53,13 +53,14 @@ tree, the definitions and the calls of a file.
 | `@definition.<kind>` | The definition node. `<kind>`: `function`, `method`, `constructor`, `type`, `interface`, `impl`, `module`, `constant`, `variable`, `field`, `type_alias`, `macro`. |
 | `@definition.name` | Its name node, used verbatim (surrounding quotes stripped). |
 | `@definition.name.type` | Instead of `.name`: a type expression reduced to its last identifier (`&'a mut fmt::Foo<T>` → `Foo`). |
-| `@definition.scope` | A type outside the definition that is its scope (Go receivers). |
+| `@definition.scope` | An explicit scope, reduced like `.name.type` and appended after the enclosing containers (Go receivers; `obj` in JS `obj.f = function …`, `Foo` in `Foo.prototype.f = …`). |
 | `@definition.qualifier` | The `SymbolDef.qualifier` (trait of a Rust impl, name of a Dart extension), reduced like `.name.type`. |
 | `@definition.extent` | Widens the extent of the definition with the same name node (Python decorators, `export`, Dart's sibling function bodies). |
 | `@leading` | Comments, attributes, annotations, decorators. A line made only of such nodes, directly above a definition, joins its span; a blank line stops it. |
 | `@call.name` | Callee name node. |
 | `@call.receiver` | Receiver node(s); several nodes span from the first to the last. |
 | `@call.receiver.path` | Same, and sets `CallRef.viaPath` (Rust `a::b::f()`). |
+| `@_…` | Helper captures that only predicates read (`#eq? @_prototype "prototype"`); otherwise ignored. |
 
 Rules applied in Dart, identical for every language:
 
@@ -72,7 +73,8 @@ Rules applied in Dart, identical for every language:
 - `scope` = names of all enclosing containers (by extent), outermost first,
   plus `@definition.scope`. `qualifier` = own, else the innermost container's.
 - Leading lines never cross into another definition or above the enclosing
-  definition's first line.
+  definition's first line; a definition starting where its parent starts
+  (one link of a chained assignment) shares the parent's leading lines.
 - Several matches for one call name: the widest receiver wins, then the later
   pattern.
 

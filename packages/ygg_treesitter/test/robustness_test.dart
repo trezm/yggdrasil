@@ -173,6 +173,69 @@ pub fn function_$i(x: u32) -> u32 {
     expect(stopwatch.elapsedMilliseconds, lessThan(1000));
   });
 
+  group('generated files stay near-linear', () {
+    const count = 20000;
+    // Path → (block i, lines per block, lines of code per definition).
+    final cases = {
+      'gen.py': (
+        (int i) =>
+            '# Comment one for f$i.\n# Comment two.\n'
+            'def f$i(x):\n    return g(x) + $i\n\n',
+        5,
+        2,
+      ),
+      'gen.go': (
+        (int i) =>
+            '// F$i does things.\n// More.\n'
+            'func F$i(x int) int {\n\treturn g(x) + $i\n}\n\n',
+        6,
+        3,
+      ),
+    };
+    for (final MapEntry(key: path, value: (block, stride, code))
+        in cases.entries) {
+      test('$count functions with leading comments ($path)', () async {
+        final header = path.endsWith('.go') ? 'package gen\n\n' : '';
+        final text =
+            '$header${[for (var i = 0; i < count; i++) block(i)].join()}';
+        final first = header.isEmpty ? 1 : 3;
+        final stopwatch = Stopwatch()..start();
+        final symbols = (await analyzer.symbols(path, text))!;
+        final highlights = (await analyzer.highlights(path, text))!;
+        stopwatch.stop();
+        expect(symbols.hasErrors, isFalse);
+        expect(symbols.defs, hasLength(count));
+        for (final i in [0, 1, 9999, count - 1]) {
+          // Two comment lines, the code, a blank line.
+          final start = first + i * stride;
+          expect(
+            symbols.defs[i].span,
+            LineSpan(start, start + 1 + code),
+            reason: '$i',
+          );
+          expect(symbols.defs[i].nameLine, start + 2);
+        }
+        expect(symbols.calls, hasLength(count));
+        expect(highlights[first - 1], isNotEmpty);
+        expect(stopwatch.elapsedMilliseconds, lessThan(5000));
+      });
+    }
+
+    test('one long non-ASCII line (minified style)', () async {
+      final text = 'var ä="ü";${'f();' * count}\n';
+      final stopwatch = Stopwatch()..start();
+      final symbols = (await analyzer.symbols('min.js', text))!;
+      final highlights = (await analyzer.highlights('min.js', text))!;
+      stopwatch.stop();
+      expect(symbols.calls, hasLength(count));
+      // `var ä="ü";` is 10 UTF-16 units but 12 bytes.
+      expect(symbols.calls.last.column, 10 + (count - 1) * 4);
+      expect(symbols.calls.last.endColumn, 11 + (count - 1) * 4);
+      expect(highlights.first.last.end, 10 + count * 4);
+      expect(stopwatch.elapsedMilliseconds, lessThan(5000));
+    });
+  });
+
   test('dispose', () async {
     final local = TreeSitterAnalyzer();
     await local.symbols('a.go', 'package a');

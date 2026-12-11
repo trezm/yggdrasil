@@ -17,7 +17,10 @@ void main() {
           final query = CompiledQuery(language.id, queries[key]!);
           addTearDown(query.dispose);
           if (key.endsWith('symbols.scm')) {
-            expect(symbolCaptureNames, containsAll(query.captureNames));
+            expect(
+              query.captureNames.where((n) => !isSymbolCapture(n)),
+              isEmpty,
+            );
           }
         });
       }
@@ -48,7 +51,14 @@ void main() {
       for (final source in queries.values)
         for (final m in predicate.allMatches(source)) m.group(1)!,
     };
-    expect(used, {'eq?', 'match?', 'is-not?'});
+    expect(used, {
+      'eq?',
+      'not-eq?',
+      'match?',
+      'any-of?',
+      'not-any-of?',
+      'is-not?',
+    });
   });
 
   test('lib/src/generated/queries.g.dart is up to date', () {

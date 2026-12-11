@@ -11,7 +11,12 @@ import 'languages.dart';
 import 'query.dart';
 import 'source_text.dart';
 
-/// Capture names a `symbols.scm` query may use.
+/// Whether a `symbols.scm` query may use the capture [name]: one of
+/// [symbolCaptureNames], or a helper named `_…` that only predicates read.
+bool isSymbolCapture(String name) =>
+    name.startsWith('_') || symbolCaptureNames.contains(name);
+
+/// Capture names with a meaning in a `symbols.scm` query.
 final symbolCaptureNames = {
   'leading',
   'definition.name',
@@ -90,6 +95,7 @@ FileSymbols extractSymbols({
         case _RoleType.pathReceiver:
           receivers.add(capture);
           viaPath = true;
+        case _RoleType.helper:
       }
     }
 
@@ -148,34 +154,57 @@ List<SymbolDef> _resolveDefinitions(
     return byEnd != 0 ? byEnd : a.name.startByte.compareTo(b.name.startByte);
   });
 
-  // Ancestors of each definition, outermost first, by extent containment.
-  final ancestors = <List<_Def>>[];
-  final stack = <_Def>[];
-  for (final def in defs) {
+  // Parent of each definition by extent containment, and the containers
+  // enclosing it, outermost first. A container list is shared with the
+  // parent's unless the parent itself is a container, so building them is
+  // linear in the size of the scopes produced.
+  final parents = List<int>.filled(defs.length, -1);
+  final containers = List<List<_Def>>.filled(defs.length, const []);
+  final stack = <int>[];
+  for (var i = 0; i < defs.length; i++) {
+    final def = defs[i];
     while (stack.isNotEmpty &&
-        !(stack.last.start <= def.start && def.end <= stack.last.end)) {
+        !(defs[stack.last].start <= def.start &&
+            def.end <= defs[stack.last].end)) {
       stack.removeLast();
     }
-    ancestors.add(List.of(stack));
-    stack.add(def);
+    if (stack.isNotEmpty) {
+      final parent = stack.last;
+      parents[i] = parent;
+      containers[i] = defs[parent].kind!.isContainer
+          ? [...containers[parent], defs[parent]]
+          : containers[parent];
+    }
+    stack.add(i);
   }
 
+  // How many definitions cover each row (a difference array, then summed).
+  final cover = List<int>.filled(source.lineCount + 1, 0);
   for (final def in defs) {
     def.startRow = source.rowOfByte(def.start);
     def.endRow = source.rowOfByte(
       def.end > def.start ? def.end - 1 : def.start,
     );
+    cover[def.startRow]++;
+    cover[def.endRow + 1]--;
   }
+  for (var row = 1; row < cover.length; row++) {
+    cover[row] += cover[row - 1];
+  }
+  final depths = List<int>.filled(defs.length, 0);
+  for (var i = 0; i < defs.length; i++) {
+    if (parents[i] >= 0) depths[i] = depths[parents[i]] + 1;
+  }
+  // Definitions that start on the same row under the same parent walk the
+  // same leading rows; walk them once.
+  final leadingStarts = <(int, int), int>{};
+  final startRows = List<int>.filled(defs.length, 0);
 
   final result = <SymbolDef>[];
   for (var i = 0; i < defs.length; i++) {
     final def = defs[i];
-    final chain = ancestors[i];
-    final containers = [
-      for (final a in chain)
-        if (a.kind!.isContainer) a,
-    ];
-    final parent = chain.isEmpty ? null : chain.last;
+    final parent = parents[i] < 0 ? null : defs[parents[i]];
+    final scopeContainers = containers[i];
 
     var kind = def.kind!;
     if (kind == SymbolKind.function &&
@@ -189,22 +218,35 @@ List<SymbolDef> _resolveDefinitions(
     }
 
     final scope = [
-      for (final c in containers) c.nameText(source),
+      for (final c in scopeContainers) c.nameText(source),
       if (def.scope case final s?)
         typeName(source.slice(s.startByte, s.endByte)),
     ];
     final qualifier =
         def.qualifierText(source) ??
-        (containers.isEmpty ? null : containers.last.qualifierText(source));
+        (scopeContainers.isEmpty
+            ? null
+            : scopeContainers.last.qualifierText(source));
 
     // Leading lines never reach above the enclosing definition's own start.
-    final floor = parent == null ? 0 : parent.startRow + 1;
-    var startRow = def.startRow;
-    while (startRow > floor &&
-        leading.isLeading(startRow - 1) &&
-        !_insideOther(defs, chain, def, startRow - 1)) {
-      startRow--;
-    }
+    // Every candidate row lies below the parent's first row and above the
+    // definition's own, so all ancestors cover it and nothing nested in the
+    // definition does: the row belongs to someone else exactly when more
+    // definitions than the ancestors cover it.
+    // A definition with the same start as its parent (one link of a chained
+    // assignment, say) shares the parent's leading lines.
+    final startRow = startRows[i] = parent != null && parent.start == def.start
+        ? startRows[parents[i]]
+        : leadingStarts[(def.startRow, parents[i])] ??= () {
+            final floor = parent == null ? 0 : parent.startRow + 1;
+            var row = def.startRow;
+            while (row > floor &&
+                leading.isLeading(row - 1) &&
+                cover[row - 1] == depths[i]) {
+              row--;
+            }
+            return row;
+          }();
 
     final name = def.nameText(source);
     result.add(
@@ -229,19 +271,6 @@ List<SymbolDef> _resolveDefinitions(
     return byEnd != 0 ? byEnd : a.compareTo(b);
   });
   return [for (final i in order) result[i]];
-}
-
-/// Whether [row] lies in the extent of a definition other than [def] and its
-/// ancestors, i.e. belongs to someone else (e.g. the end of a preceding
-/// function).
-bool _insideOther(List<_Def> defs, List<_Def> ancestors, _Def def, int row) {
-  for (final other in defs) {
-    if (identical(other, def) || ancestors.any((a) => identical(a, other))) {
-      continue;
-    }
-    if (other.startRow <= row && row <= other.endRow) return true;
-  }
-  return false;
 }
 
 /// The simple name of a type expression: generics, references, pointers and
@@ -280,12 +309,14 @@ enum _RoleType {
   callName,
   receiver,
   pathReceiver,
+  helper,
 }
 
 final class _Role {
   const _Role(this.type, [this.kind]);
 
   factory _Role.of(String name) => switch (name) {
+    _ when name.startsWith('_') => const _Role(_RoleType.helper),
     'leading' => const _Role(_RoleType.leading),
     'definition.name' => const _Role(_RoleType.name),
     'definition.name.type' => const _Role(_RoleType.typeName),
@@ -432,14 +463,22 @@ final class _LeadingRows {
     final end = row + 1 < source.lineCount
         ? source.lineStartByte(row + 1)
         : bytes.length;
+    // Nodes sorted by start: one pass over the row, however many nodes it has.
+    nodes.sort((a, b) => a.$1.compareTo(b.$1));
+    var next = 0;
+    var coveredTo = start;
     var nonBlank = false;
     for (var b = start; b < end; b++) {
+      while (next < nodes.length && nodes[next].$1 <= b) {
+        if (nodes[next].$2 > coveredTo) coveredTo = nodes[next].$2;
+        next++;
+      }
       final c = bytes[b];
       if (c == 0x20 || c == 0x09 || c == 0x0D || c == 0x0A || c == 0x0C) {
         continue;
       }
       nonBlank = true;
-      if (!nodes.any((n) => n.$1 <= b && b < n.$2)) return false;
+      if (b >= coveredTo) return false;
     }
     return nonBlank;
   }

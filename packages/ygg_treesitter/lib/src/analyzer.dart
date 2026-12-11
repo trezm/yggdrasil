@@ -90,7 +90,7 @@ final class TreeSitterAnalyzer implements SyntaxAnalyzer {
       final query = CompiledQuery(language, queries[key]!);
       if (key.endsWith('/symbols.scm')) {
         for (final name in query.captureNames) {
-          if (!symbolCaptureNames.contains(name)) {
+          if (!isSymbolCapture(name)) {
             query.dispose();
             throw QueryException(language, '$key: unknown capture @$name');
           }
