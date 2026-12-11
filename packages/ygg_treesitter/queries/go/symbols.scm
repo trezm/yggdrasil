@@ -37,3 +37,89 @@
 (type_conversion_expression type: (generic_type type: (type_identifier) @call.name))
 (type_conversion_expression
   type: (generic_type type: (qualified_type package: (_) @call.receiver name: (type_identifier) @call.name)))
+
+; Supertypes: embedded struct fields and embedded interfaces.
+(type_spec
+  name: (type_identifier) @definition.name
+  type: (struct_type
+    (field_declaration_list (field_declaration !name type: (_) @definition.supertype))))
+(type_spec
+  name: (type_identifier) @definition.name
+  type: (interface_type
+    (type_elem . [(type_identifier) (qualified_type)] @definition.supertype .)))
+
+; Bindings: parameters and receivers, `:=`, `var`, `const`, range variables
+; and type-switch aliases.
+(parameter_declaration name: (identifier) @binding.name type: (_) @binding.type)
+(variadic_parameter_declaration name: (identifier) @binding.name type: (_) @binding.type)
+(short_var_declaration left: (expression_list (identifier) @binding.name))
+(var_spec name: (identifier) @binding.name)
+(var_spec name: (identifier) @binding.name type: (_) @binding.type)
+(const_spec name: (identifier) @binding.name)
+(range_clause left: (expression_list (identifier) @binding.name))
+(type_switch_statement alias: (expression_list (identifier) @binding.name))
+
+; Types evident from a single initialiser: `Foo{}`, `&Foo{}`, `new(Foo)`,
+; `NewFoo(…)`, `pkg.NewFoo(…)` (`@binding.type.factory` drops the `New`).
+(short_var_declaration
+  left: (expression_list . (identifier) @binding.name .)
+  right: (expression_list .
+    [
+      (composite_literal type: [(type_identifier) (qualified_type) (generic_type)] @binding.type)
+      (unary_expression
+        operand: (composite_literal type: [(type_identifier) (qualified_type) (generic_type)] @binding.type))
+    ] .))
+(var_spec
+  name: (identifier) @binding.name
+  !type
+  value: (expression_list .
+    [
+      (composite_literal type: [(type_identifier) (qualified_type) (generic_type)] @binding.type)
+      (unary_expression
+        operand: (composite_literal type: [(type_identifier) (qualified_type) (generic_type)] @binding.type))
+    ] .))
+((short_var_declaration
+  left: (expression_list . (identifier) @binding.name .)
+  right: (expression_list .
+    (call_expression
+      function: (identifier) @_new
+      arguments: (argument_list . (_) @binding.type .)) .))
+  (#eq? @_new "new"))
+((var_spec
+  name: (identifier) @binding.name
+  !type
+  value: (expression_list .
+    (call_expression
+      function: (identifier) @_new
+      arguments: (argument_list . (_) @binding.type .)) .))
+  (#eq? @_new "new"))
+((short_var_declaration
+  left: (expression_list . (identifier) @binding.name .)
+  right: (expression_list .
+    (call_expression
+      function: [
+        (identifier) @binding.type.factory
+        (selector_expression field: (field_identifier) @binding.type.factory)]) .))
+  (#match? @binding.type.factory "^New[A-Z]"))
+((var_spec
+  name: (identifier) @binding.name
+  !type
+  value: (expression_list .
+    (call_expression
+      function: [
+        (identifier) @binding.type.factory
+        (selector_expression field: (field_identifier) @binding.type.factory)]) .))
+  (#match? @binding.type.factory "^New[A-Z]"))
+
+; Type parameters, with the declaration that declares them; a method's
+; receiver `Box[T]` declares `T` for the method.
+(_
+  type_parameters: (type_parameter_list
+    (type_parameter_declaration name: (identifier) @type_parameter.name))) @type_parameter.owner
+(method_declaration
+  receiver: (parameter_list
+    (parameter_declaration
+      type: [
+        (generic_type type_arguments: (type_arguments (type_elem (type_identifier) @type_parameter.name)))
+        (pointer_type
+          (generic_type type_arguments: (type_arguments (type_elem (type_identifier) @type_parameter.name))))]))) @type_parameter.owner

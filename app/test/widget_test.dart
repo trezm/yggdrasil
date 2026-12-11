@@ -1,9 +1,16 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:yggdrasil/main.dart';
+
+import 'support/app_harness.dart';
+import 'support/harness.dart';
 
 void main() {
-  testWidgets('app starts', (tester) async {
-    await tester.pumpWidget(const YggdrasilApp());
+  testWidgets('the app starts on the home screen', (tester) async {
+    useDesktopWindow(tester);
+    await pumpApp(tester, fakeAppServices());
+    await tester.pumpAndSettle();
     expect(find.text('Yggdrasil'), findsOneWidget);
+    expect(find.text('Open pull request'), findsOneWidget);
+    expect(find.text('Open local repository'), findsOneWidget);
+    expect(find.text('Sign in'), findsOneWidget);
   });
 }

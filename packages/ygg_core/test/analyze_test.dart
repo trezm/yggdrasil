@@ -445,6 +445,54 @@ void main() {
     );
   });
 
+  test('one warning names the parsed files with syntax errors', () {
+    FileSymbols broken(String text) {
+      final s = parseToy(text);
+      return FileSymbols(
+        language: s.language,
+        defs: s.defs,
+        calls: s.calls,
+        bindings: s.bindings,
+        hasErrors: true,
+      );
+    }
+
+    AnalyzedFile file(String path, {bool errors = true, bool parsed = true}) {
+      const base = 'fn f\nend\n', head = 'fn f\n  x(\nend\n';
+      return AnalyzedFile(
+        change: changeOf(path, base, head),
+        baseText: base,
+        headText: head,
+        baseSymbols: parsed ? parseToy(base) : null,
+        headSymbols: parsed ? (errors ? broken(head) : parseToy(head)) : null,
+      );
+    }
+
+    final few = buildAnalysis(
+      info: info,
+      files: [file('a.toy'), file('b.toy', errors: false), file('c.toy')],
+    );
+    expectValid(few);
+    expect(few.warnings, [
+      'Syntax errors in 2 files, results may be incomplete: a.toy, c.toy',
+    ]);
+
+    final many = buildAnalysis(
+      info: info,
+      files: [for (var i = 0; i < 7; i++) file('f$i.toy')],
+    );
+    expect(many.warnings, [
+      'Syntax errors in 7 files, results may be incomplete: '
+          'f0.toy, f1.toy, f2.toy, f3.toy, f4.toy and 2 more',
+    ]);
+
+    final none = buildAnalysis(
+      info: info,
+      files: [file('u.toy', parsed: false)],
+    );
+    expect(none.warnings, isEmpty);
+  });
+
   test('buildAnalysis passes warnings through and degrades a failing file', () {
     final a = buildAnalysis(
       info: info,

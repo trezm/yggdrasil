@@ -8,6 +8,7 @@ ChangeBlock block(
   BlockKind kind = BlockKind.callable,
   int line = 1,
   String path = 'f',
+  bool isTest = false,
 }) => ChangeBlock(
   id: id,
   kind: kind,
@@ -17,6 +18,7 @@ ChangeBlock block(
   qualifiedName: id,
   headSpan: LineSpan(line, line),
   additions: 1,
+  isTest: isTest,
 );
 
 CallEdge edge(String from, String to, [int line = 1]) => CallEdge(
@@ -25,10 +27,18 @@ CallEdge edge(String from, String to, [int line = 1]) => CallEdge(
   sites: [CallSite(side: DiffSide.head, line: line, column: 0, endColumn: 1)],
 );
 
-ChangeForest forestOf(List<String> ids, List<CallEdge> edges) => buildForest(
+ChangeForest forestOf(List<String> ids, List<CallEdge> edges) =>
+    forestOfTests(ids, const {}, edges);
+
+ChangeForest forestOfTests(
+  List<String> ids,
+  Set<String> tests,
+  List<CallEdge> edges,
+) => buildForest(
   ChangeGraph(
     blocks: {
-      for (var i = 0; i < ids.length; i++) ids[i]: block(ids[i], line: i + 1),
+      for (var i = 0; i < ids.length; i++)
+        ids[i]: block(ids[i], line: i + 1, isTest: tests.contains(ids[i])),
     },
     edges: edges,
   ),
@@ -119,6 +129,42 @@ void main() {
     expect(show(f.others), 'f# g');
   });
 
+  test('tests get their own trees; code reached from tests repeats', () {
+    final graph = ChangeGraph(
+      blocks: {
+        'tb': block('tb', isTest: true, line: 1),
+        'a': block('a', line: 2),
+        'b': block('b', line: 3),
+        'ta': block('ta', isTest: true, line: 4),
+        'helper': block('helper', isTest: true, line: 5),
+        'lone': block('lone', isTest: true, line: 6),
+      },
+      edges: [
+        edge('ta', 'a', 1),
+        edge('ta', 'helper', 2),
+        edge('tb', 'helper', 1),
+        edge('tb', 'b', 2),
+        edge('helper', 'b', 1),
+        edge('a', 'b', 1),
+      ],
+    );
+    final f = buildForest(graph);
+    expect(show(f.callTrees), 'a(b)');
+    // Roots from test-to-test edges, largest first; `helper` is called by
+    // both tests and expanded under the first.
+    expect(show(f.tests), 'tb(helper(b~) b~) ta(a~ helper~) lone');
+  });
+
+  test('a test never becomes the parent of code in the call trees', () {
+    final graph = ChangeGraph(
+      blocks: {'t': block('t', isTest: true), 'a': block('a', line: 2)},
+      edges: [edge('t', 'a')],
+    );
+    final f = buildForest(graph);
+    expect(show(f.callTrees), 'a');
+    expect(show(f.tests), 't(a~)');
+  });
+
   test('random graphs: every callable expanded exactly once', () {
     final random = Random(7);
     for (var round = 0; round < 200; round++) {
@@ -129,7 +175,11 @@ void main() {
         final from = random.nextInt(n), to = random.nextInt(n);
         if (from != to) pairs.add((from, to));
       }
-      final f = forestOf(ids, [
+      final tests = {
+        for (final id in ids)
+          if (random.nextInt(3) == 0) id,
+      };
+      final f = forestOfTests(ids, tests, [
         for (final (a, b) in pairs) edge(ids[a], ids[b], random.nextInt(50)),
       ]);
       final expanded = <String>[];
@@ -148,24 +198,47 @@ void main() {
         }
       }
 
-      for (final t in f.callTrees) {
+      for (final t in f.roots) {
         walk(t, {});
       }
       expect(expanded.toSet(), ids.toSet(), reason: 'round $round');
       expect(expanded, hasLength(n), reason: 'round $round');
-      // No root is called from outside its own strongly connected component.
+      // No root is called from outside its own strongly connected component,
+      // counting only edges within its group (code or tests).
+      bool isTest(int v) => tests.contains(ids[v]);
+      final within = {
+        for (final (a, b) in pairs)
+          if (isTest(a) == isTest(b)) (a, b),
+      };
       final component = stronglyConnectedComponents([
         for (var i = 0; i < n; i++)
           [
-            for (final (a, b) in pairs)
+            for (final (a, b) in within)
               if (a == i) b,
           ],
       ]);
-      for (final root in f.callTrees) {
+      for (final root in [...f.callTrees, ...f.tests]) {
         final r = ids.indexOf(root.blockId);
-        for (final (a, b) in pairs) {
+        expect(isTest(r), f.tests.contains(root));
+        for (final (a, b) in within) {
           if (b == r) expect(component[a], component[r]);
         }
+      }
+      // Code trees contain no tests; tests show code only as repeats.
+      void check(TreeNode node, bool inTests) {
+        final test = isTest(ids.indexOf(node.blockId));
+        if (!inTests) expect(test, isFalse);
+        if (inTests && !test) expect(node.kind, TreeNodeKind.repeat);
+        for (final c in node.children) {
+          check(c, inTests);
+        }
+      }
+
+      for (final t in f.callTrees) {
+        check(t, false);
+      }
+      for (final t in f.tests) {
+        check(t, true);
       }
     }
   });

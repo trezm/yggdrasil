@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:ygg_core/model.dart';
 import 'package:yggdrasil/src/sample/sample_analysis.dart';
 import 'package:yggdrasil/src/widgets/diff/block_header.dart';
 
@@ -82,5 +83,47 @@ void main() {
     expect(find.text('Removed function'), findsOneWidget);
     final line = sample.block('src/server.rs#legacy_dispatch').baseSpan!.start;
     expect(find.text('src/server.rs:$line'), findsOneWidget);
+  });
+
+  testWidgets('long call lists are capped, resolved edges first', (
+    tester,
+  ) async {
+    ChangeBlock fn(String name) => ChangeBlock(
+      id: 'a.rs#$name',
+      kind: BlockKind.callable,
+      changeType: ChangeType.modified,
+      path: 'a.rs',
+      name: name,
+      qualifiedName: name,
+    );
+    final callers = [for (var i = 0; i < 11; i++) fn('caller$i')];
+    final target = fn('get');
+    final graph = ChangeGraph(
+      blocks: {
+        for (final b in [target, ...callers]) b.id: b,
+      },
+      edges: [
+        for (final (i, c) in callers.indexed)
+          CallEdge(
+            from: c.id,
+            to: target.id,
+            // Only the last caller is resolved; it must still be shown.
+            confidence: i == 10
+                ? EdgeConfidence.resolved
+                : EdgeConfidence.ambiguous,
+            sites: const [],
+          ),
+      ],
+    );
+    useDesktopWindow(tester);
+    await tester.pumpWidget(harness(BlockHeader(block: target, graph: graph)));
+    expect(find.byType(ActionChip), findsNWidgets(8));
+    expect(find.textContaining('caller10', findRichText: true), findsOneWidget);
+    await tester.tap(find.text('3 more…'));
+    await tester.pump();
+    expect(find.byType(ActionChip), findsNWidgets(11));
+    await tester.tap(find.text('Show fewer'));
+    await tester.pump();
+    expect(find.byType(ActionChip), findsNWidgets(8));
   });
 }

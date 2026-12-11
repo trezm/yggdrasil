@@ -296,6 +296,10 @@ final class SampleBuilder {
               .where((i) => file.entries[i].kind == DiffLineKind.removed)
               .length,
           language: spec.language,
+          // Rust's convention: test functions live in a `tests` module.
+          isTest:
+              d.spec.kind == BlockKind.callable &&
+              d.spec.scope.contains('tests'),
         ),
         d.spec.kind == BlockKind.callable
             ? [for (final e in range) e.toRow()]

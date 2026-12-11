@@ -3,6 +3,20 @@
 ; Leading lines: comments (JSDoc included) and decorators above a definition.
 [(comment) (decorator)] @leading
 
+; Top-level bindings: variables, `const` ones constants. The function,
+; class and call patterns below override the kind.
+(program (lexical_declaration (variable_declarator name: (identifier) @definition.name) @definition.variable))
+(program (variable_declaration (variable_declarator name: (identifier) @definition.name) @definition.variable))
+(program
+  (lexical_declaration kind: "const" (variable_declarator name: (identifier) @definition.name) @definition.constant))
+(program
+  (export_statement
+    declaration: (lexical_declaration (variable_declarator name: (identifier) @definition.name) @definition.variable)))
+(program
+  (export_statement
+    declaration: (lexical_declaration
+      kind: "const" (variable_declarator name: (identifier) @definition.name) @definition.constant)))
+
 ; Functions. Functions directly inside a class become methods.
 (function_declaration name: (identifier) @definition.name) @definition.function
 (generator_function_declaration name: (identifier) @definition.name) @definition.function
@@ -23,6 +37,54 @@
   property: (_) @definition.name
   value: [(arrow_function) (function_expression) (generator_function)]) @definition.function
 
+; `const X = wrap(…, () => {…})`: a function built by a call (`memo`,
+; `$constructor`, `asyncHandler`), also one call deeper (`memo(forwardRef(…))`).
+(variable_declarator
+  name: (identifier) @definition.name
+  value: (call_expression arguments: (arguments [(arrow_function) (function_expression) (generator_function)]))) @definition.function
+(variable_declarator
+  name: (identifier) @definition.name
+  value: (call_expression
+    arguments: (arguments (call_expression arguments: (arguments [(arrow_function) (function_expression) (generator_function)]))))) @definition.function
+
+; Named function expressions that no binding names: call arguments (`defineGetter(req, "q", function query() {})`), return values, array elements.
+(arguments (function_expression name: (identifier) @definition.name) @definition.function)
+(arguments (generator_function name: (identifier) @definition.name) @definition.function)
+(return_statement (function_expression name: (identifier) @definition.name) @definition.function)
+(array (function_expression name: (identifier) @definition.name) @definition.function)
+
+; `export default function () {}` / `export default class {}`: named `default`.
+(export_statement
+  "default" @definition.name
+  value: [(function_expression !name) (generator_function !name) (arrow_function)]) @definition.function
+(export_statement "default" @definition.name value: (class !name)) @definition.type
+
+; Test suites and cases at statement level: `describe("name", () => {…})` is
+; a module named by the string (its cases get it as scope), `it("name", …)` a
+; function, hooks functions named after the hook. Also `describe.skip(…)`,
+; `it.only(…)` and `test.each(…)(…)`.
+((expression_statement
+  (call_expression
+    function: [
+      (identifier) @_test
+      (member_expression object: (identifier) @_test)
+      (call_expression function: (member_expression object: (identifier) @_test))]
+    arguments: (arguments . [(string) (template_string)] @definition.name [(arrow_function) (function_expression) (generator_function)])))
+  (#any-of? @_test "describe" "context" "suite" "fdescribe" "xdescribe" "xcontext")) @definition.module
+((expression_statement
+  (call_expression
+    function: [
+      (identifier) @_test
+      (member_expression object: (identifier) @_test)
+      (call_expression function: (member_expression object: (identifier) @_test))]
+    arguments: (arguments . [(string) (template_string)] @definition.name [(arrow_function) (function_expression) (generator_function)])))
+  (#any-of? @_test "it" "test" "specify" "bench" "fit" "xit" "xtest")) @definition.function
+((expression_statement
+  (call_expression
+    function: (identifier) @definition.name
+    arguments: (arguments . [(arrow_function) (function_expression) (generator_function)])))
+  (#any-of? @definition.name "beforeEach" "afterEach" "beforeAll" "afterAll" "before" "after")) @definition.function
+
 ; Object-literal methods belong to the object: kind method (no scope).
 (object (method_definition name: (_) @definition.name) @definition.method)
 (object
@@ -32,6 +94,34 @@
 
 (class_declaration name: (identifier) @definition.name) @definition.type
 (variable_declarator name: (identifier) @definition.name value: (class)) @definition.type
+
+; Members of an object literal bound to a name take that name as scope:
+; `const o = { m() {} }` → `o.m`, `x.y = { … }` → `y.m`, a nested
+; `key: { m() {} }` → `key.m`. Objects not bound to a name (arguments,
+; return values) leave their members without scope.
+(variable_declarator
+  name: (identifier) @definition.scope
+  value: (object [
+    (method_definition name: (_) @definition.name)
+    (pair key: (_) @definition.name value: [(arrow_function) (function_expression) (generator_function)])]))
+((assignment_expression
+  left: [(identifier) (member_expression)] @definition.scope
+  right: (object [
+    (method_definition name: (_) @definition.name)
+    (pair key: (_) @definition.name value: [(arrow_function) (function_expression) (generator_function)])]))
+  (#not-any-of? @definition.scope "exports" "module.exports"))
+(pair
+  key: (_) @definition.scope
+  value: (object [
+    (method_definition name: (_) @definition.name)
+    (pair key: (_) @definition.name value: [(arrow_function) (function_expression) (generator_function)])]))
+; `module.exports = { foo() {}, bar: function () {} }`: module-level functions.
+((assignment_expression
+  left: [(identifier) (member_expression)] @_exports
+  right: (object [
+    (method_definition name: (_) @definition.name) @definition.function
+    (pair key: (_) @definition.name value: [(arrow_function) (function_expression) (generator_function)]) @definition.function]))
+  (#any-of? @_exports "exports" "module.exports"))
 
 ; Functions assigned to properties, the CommonJS/prototype style. The value
 ; may be one link of a chained assignment (`res.a = res.b = function …`).
@@ -125,3 +215,27 @@
 (new_expression constructor: (identifier) @call.name)
 (new_expression
   constructor: (member_expression object: (_) @call.receiver property: (_) @call.name))
+
+; Supertypes: `class A extends B`.
+(class_declaration
+  name: (identifier) @definition.name
+  (class_heritage [(identifier) (member_expression)] @definition.supertype))
+
+; Bindings: parameters, declarators, destructuring, loop and catch variables.
+(arrow_function parameter: (identifier) @binding.name)
+(assignment_pattern left: (identifier) @binding.name)
+(rest_pattern (identifier) @binding.name)
+(object_pattern (shorthand_property_identifier_pattern) @binding.name)
+(object_assignment_pattern left: (shorthand_property_identifier_pattern) @binding.name)
+(pair_pattern value: (identifier) @binding.name)
+(array_pattern (identifier) @binding.name)
+(variable_declarator name: (identifier) @binding.name)
+(for_in_statement left: (identifier) @binding.name)
+(catch_clause parameter: (identifier) @binding.name)
+(formal_parameters (identifier) @binding.name)
+
+; `new Foo(…)` and `new m.Foo(…)` name the type of the declarator.
+(variable_declarator
+  name: (identifier) @binding.name
+  value: (new_expression
+    constructor: [(identifier) @binding.type (member_expression property: (property_identifier) @binding.type)]))

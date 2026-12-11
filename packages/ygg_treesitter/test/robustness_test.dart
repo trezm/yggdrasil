@@ -12,6 +12,13 @@ const _fixtures = {
   'sample.tsx': 'a.tsx',
   'sample.go': 'a.go',
   'sample_dart.txt': 'a.dart',
+  'evidence.rs': 'b.rs',
+  'evidence.py': 'b.py',
+  'evidence.js': 'b.js',
+  'evidence.ts': 'b.ts',
+  'evidence.go': 'b.go',
+  'evidence_dart.txt': 'b.dart',
+  'assignments.js': 'c.js',
 };
 
 void main() {
@@ -216,6 +223,9 @@ pub fn function_$i(x: u32) -> u32 {
           expect(symbols.defs[i].nameLine, start + 2);
         }
         expect(symbols.calls, hasLength(count));
+        // One parameter `x` per function.
+        expect(symbols.bindings, hasLength(count));
+        expect(symbols.bindings.last.line, first + (count - 1) * stride + 2);
         expect(highlights[first - 1], isNotEmpty);
         expect(stopwatch.elapsedMilliseconds, lessThan(5000));
       });

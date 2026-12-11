@@ -38,3 +38,16 @@ List<String> describeLine(FileHighlights highlights, String source, int line) {
       '${text.substring(t.start, t.end)}@${t.scope}',
   ];
 }
+
+/// `<line> <name>[: <types>]` per binding, in the analyzer's order.
+List<String> describeBindings(FileSymbols symbols) => [
+  for (final b in symbols.bindings)
+    '${b.line} ${b.name}${b.types.isEmpty ? '' : ': ${b.types.join(', ')}'}',
+];
+
+/// `<qualifiedName>: <supertypes>` for every definition that has any.
+List<String> describeSupertypes(FileSymbols symbols) => [
+  for (final d in symbols.defs)
+    if (d.supertypes.isNotEmpty)
+      '${d.qualifiedName}: ${d.supertypes.join(', ')}',
+];

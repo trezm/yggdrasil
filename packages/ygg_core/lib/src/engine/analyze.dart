@@ -77,18 +77,30 @@ ReviewAnalysis buildAnalysis({
     );
   }
 
+  final withErrors = [
+    for (var i = 0; i < files.length; i++)
+      if (!attributions[i].isWholeFile &&
+          ((files[i].baseSymbols?.hasErrors ?? false) ||
+              (files[i].headSymbols?.hasErrors ?? false)))
+        files[i].change.path,
+  ];
+  if (withErrors.isNotEmpty) allWarnings.add(syntaxErrorWarning(withErrors));
+
   final blockList = [for (final a in attributions) ...a.blocks];
   final edges = resolveCalls(
     blocks: blockList,
     files: [
       for (var i = 0; i < files.length; i++)
         if (!attributions[i].isWholeFile)
-          FileCalls(
-            ownerOf: attributions[i].ownerOf,
-            baseCalls: files[i].baseSymbols?.calls ?? const [],
-            headCalls: files[i].headSymbols?.calls ?? const [],
+          FileCalls.of(
+            attributions[i],
+            base: files[i].baseSymbols,
+            head: files[i].headSymbols,
           ),
     ],
+    types: TypeIndex.of([
+      for (final f in files) ...[?f.baseSymbols, ?f.headSymbols],
+    ]),
     resolverFactory: resolverFactory,
   );
   final graph = ChangeGraph(
@@ -129,6 +141,19 @@ ReviewAnalysis buildAnalysis({
     },
     warnings: allWarnings,
   );
+}
+
+/// The most file names [syntaxErrorWarning] lists.
+const maxNamedFiles = 5;
+
+/// One warning naming the [paths] whose syntax trees have errors, listing at
+/// most [maxNamedFiles] of them.
+String syntaxErrorWarning(List<String> paths) {
+  final named = paths.take(maxNamedFiles).join(', ');
+  final more = paths.length - maxNamedFiles;
+  final files = paths.length == 1 ? 'file' : 'files';
+  return 'Syntax errors in ${paths.length} $files, results may be '
+      'incomplete: $named${more > 0 ? ' and $more more' : ''}';
 }
 
 /// Fetches the change set from [source], reads both versions of every

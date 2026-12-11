@@ -26,7 +26,12 @@ void main() {
 
   test('covers the required shapes', () {
     final nodes = _walk(forest.callTrees).toList();
-    expect(forest.callTrees, hasLength(3));
+    expect(forest.callTrees, hasLength(2));
+    expect(forest.tests.map((t) => t.blockId), [
+      'src/server.rs#tests::slow_requests_time_out',
+    ]);
+    expect(graph.blocks[forest.tests.single.blockId]!.isTest, isTrue);
+    expect(forest.tests.single.children.single.kind, TreeNodeKind.repeat);
     expect(nodes.where((n) => n.kind == TreeNodeKind.repeat), isNotEmpty);
     expect(nodes.where((n) => n.kind == TreeNodeKind.cycle), isNotEmpty);
     expect(

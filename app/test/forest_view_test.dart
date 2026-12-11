@@ -81,12 +81,13 @@ Future<(ForestController, GlobalKey<_HostState>)> _pump(
 }
 
 void main() {
-  testWidgets('shows the three sections with counts', (tester) async {
+  testWidgets('shows the four sections with counts', (tester) async {
     await _pump(tester);
     expect(find.text('CALL TREES'), findsOneWidget);
+    expect(find.text('TESTS'), findsOneWidget);
     expect(find.text('TYPES & DECLARATIONS'), findsOneWidget);
     expect(find.text('OTHER CHANGES'), findsOneWidget);
-    expect(find.text('19'), findsOneWidget);
+    expect(find.text('18'), findsOneWidget);
     expect(find.text('0 / 29 viewed'), findsOneWidget);
   });
 

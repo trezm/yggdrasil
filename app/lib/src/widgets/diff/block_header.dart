@@ -151,7 +151,10 @@ class _Pill extends StatelessWidget {
   );
 }
 
-class _EdgeRow extends StatelessWidget {
+/// A labelled row of call chips: resolved edges first, and at most
+/// [_collapsedCount] chips until expanded, so a widely called block does not
+/// push its code off screen.
+class _EdgeRow extends StatefulWidget {
   const _EdgeRow({
     required this.label,
     required this.edges,
@@ -167,9 +170,27 @@ class _EdgeRow extends StatelessWidget {
   final ValueChanged<String>? onOpenBlock;
 
   @override
+  State<_EdgeRow> createState() => _EdgeRowState();
+}
+
+const _collapsedCount = 8;
+
+class _EdgeRowState extends State<_EdgeRow> {
+  bool _expanded = false;
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = ReviewColors.of(context);
+    final graph = widget.graph;
+    final targets = [
+      for (final e in widget.edges)
+        if (graph.blocks[widget.targetOf(e)] case final target?)
+          (target, e.confidence == EdgeConfidence.ambiguous),
+    ]..sort((a, b) => (a.$2 ? 1 : 0) - (b.$2 ? 1 : 0));
+    final hidden = _expanded ? 0 : targets.length - _collapsedCount;
+    final shown = hidden > 0 ? targets.take(_collapsedCount) : targets;
+    final onOpenBlock = widget.onOpenBlock;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -178,7 +199,7 @@ class _EdgeRow extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.only(top: 4),
             child: Text(
-              label,
+              widget.label,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: colors.dimmedText,
               ),
@@ -190,15 +211,19 @@ class _EdgeRow extends StatelessWidget {
             spacing: 6,
             runSpacing: 4,
             children: [
-              for (final e in edges)
-                if (graph.blocks[targetOf(e)] case final target?)
-                  _EdgeChip(
-                    target: target,
-                    ambiguous: e.confidence == EdgeConfidence.ambiguous,
-                    onPressed: onOpenBlock == null
-                        ? null
-                        : () => onOpenBlock!(target.id),
-                  ),
+              for (final (target, ambiguous) in shown)
+                _EdgeChip(
+                  target: target,
+                  ambiguous: ambiguous,
+                  onPressed: onOpenBlock == null
+                      ? null
+                      : () => onOpenBlock(target.id),
+                ),
+              if (hidden > 0 || _expanded && targets.length > _collapsedCount)
+                TextButton(
+                  onPressed: () => setState(() => _expanded = !_expanded),
+                  child: Text(_expanded ? 'Show fewer' : '$hidden more…'),
+                ),
             ],
           ),
         ),

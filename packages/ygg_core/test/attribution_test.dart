@@ -235,6 +235,192 @@ end
     expect(blocksOf(a).map((b) => b.id), ['f.toy#dup']);
   });
 
+  test('the pairing key keeps the exact container kind', () {
+    // A struct added above an existing impl of the same name.
+    final a = analyze({
+      'f.toy': (
+        'impl Foo\n  fn m\n  end\nend\n',
+        'class Foo\nend\nimpl Foo\n  fn m\n  end\nend\n',
+      ),
+    });
+    expect(summary(a), ['f.toy#Foo container added +2 -0']);
+    expect(a.graph.blocks['f.toy#Foo']!.symbolKind, SymbolKind.type);
+  });
+
+  test('overloads pair by content, not by order', () {
+    // TypeScript-like: a new overload is inserted before the existing ones;
+    // the implementation must keep its implementation counterpart.
+    final a = analyze({
+      'f.ts.toy': (
+        src('''
+fn f
+  sig_string
+end
+fn f
+  sig_number
+end
+fn f
+  impl1
+  impl2
+  impl3
+end
+'''),
+        src('''
+fn f
+  sig_boolean
+end
+fn f
+  sig_string
+end
+fn f
+  sig_number
+end
+fn f
+  impl1
+  IMPL2
+  impl3
+end
+'''),
+      ),
+    });
+    final impl = blocksOf(
+      a,
+    ).singleWhere((b) => b.headSpan == const LineSpan(10, 14));
+    expect(impl.changeType, ChangeType.modified);
+    expect(impl.baseSpan, const LineSpan(7, 11));
+    expect((impl.additions, impl.deletions), (1, 1));
+    final added = blocksOf(a).where((b) => b.changeType == ChangeType.added);
+    expect(added.single.headSpan!.end, lessThan(10));
+    expect(
+      blocksOf(a).where((b) => b.changeType == ChangeType.removed),
+      isEmpty,
+    );
+  });
+
+  test('a same-named definition inserted first comes out as added', () {
+    final a = analyze({
+      'f.toy': (
+        src('''
+impl Foo
+  const A
+end
+impl Foo
+  const B
+  const C
+end
+'''),
+        src('''
+impl Foo
+  const N
+end
+impl Foo
+  const A
+end
+impl Foo
+  const B
+  const X
+end
+'''),
+      ),
+    });
+    final edited = blocksOf(
+      a,
+    ).singleWhere((b) => b.headSpan == const LineSpan(7, 10));
+    expect(edited.changeType, ChangeType.modified);
+    expect(edited.baseSpan, const LineSpan(4, 7));
+    expect((edited.additions, edited.deletions), (1, 1));
+    final first = blocksOf(
+      a,
+    ).singleWhere((b) => b.headSpan == const LineSpan(1, 3));
+    expect(first.changeType, ChangeType.added);
+    expect(
+      blocksOf(a).where((b) => b.changeType == ChangeType.removed),
+      isEmpty,
+    );
+  });
+
+  test('top-level declarations own their lines as container blocks', () {
+    final a = analyze({
+      'f.toy': (
+        'const LIMIT\nclass C\n  const INNER\nend\n',
+        'const MAX\nclass C\n  const OTHER\nend\n',
+      ),
+    });
+    expect(summary(a), [
+      'f.toy#LIMIT container removed +0 -1',
+      'f.toy#MAX container added +1 -0',
+      'f.toy#C container modified +1 -1',
+    ]);
+    expect(a.graph.blocks['f.toy#MAX']!.symbolKind, SymbolKind.constant);
+    expect(a.forest.declarations.map((n) => n.blockId), [
+      'f.toy#LIMIT',
+      'f.toy#MAX',
+      'f.toy#C',
+    ]);
+  });
+
+  test('declarations inside a callable belong to the callable', () {
+    final a = analyze({
+      'f.toy': ('fn f\n  const A\nend\n', 'fn f\n  const B\nend\n'),
+    });
+    expect(summary(a), ['f.toy#f callable modified +1 -1']);
+  });
+
+  test('test code is marked by path and by an enclosing tests module', () {
+    final a = analyze({
+      'tests/api.toy': ('fn t\nend\n', 'fn t\n  x()\nend\n'),
+      'src/lib.toy': (
+        'fn f\nend\nmod tests\n  fn t\n  end\nend\n',
+        'fn f\n  y()\nend\nmod tests\n  use x\n  fn t\n    z()\n  end\nend\n',
+      ),
+      'README.md': ('a\n', 'b\n'),
+      'pkg/x_test.go': ('a\n', 'b\n'),
+    });
+    expect(
+      {for (final b in blocksOf(a)) b.id: b.isTest},
+      {
+        'tests/api.toy#t': true,
+        'src/lib.toy#f': false,
+        'src/lib.toy#tests': true,
+        'src/lib.toy#tests.t': true,
+        'README.md': false,
+        'pkg/x_test.go': true,
+      },
+    );
+  });
+
+  test('test paths', () {
+    for (final p in [
+      'tests/a.rs',
+      'src/test/java/A.java',
+      'web/__tests__/a.js',
+      'spec/a_spec.rb',
+      'benches/b.rs',
+      'pkg/integration-test/a.go',
+      'pkg/e2e_test/a.go',
+      'x_test.go',
+      'test_x.py',
+      'x_test.py',
+      'a/x.test.ts',
+      'a/x.spec.js',
+      'lib/x_test.dart',
+      'conftest.py',
+      'src/FooTest.java',
+    ]) {
+      expect(isTestPath(p), isTrue, reason: p);
+    }
+    for (final p in [
+      'src/lib.rs',
+      'src/testing.rs',
+      'contest.py',
+      'latest/a.go',
+      'src/attest.dart',
+      'protest_x.py',
+    ]) {
+      expect(isTestPath(p), isFalse, reason: p);
+    }
+  });
+
   test('definitions sharing a qualified name get ordinals', () {
     const base = '''
 fn dup

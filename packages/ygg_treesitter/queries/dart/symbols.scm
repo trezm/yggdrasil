@@ -52,10 +52,10 @@
 ; Fields and top-level constants and variables.
 (class_body
   (declaration
-    [(initialized_identifier_list (initialized_identifier (identifier) @definition.name))
-     (static_final_declaration_list (static_final_declaration (identifier) @definition.name))]) @definition.field)
-(program (static_final_declaration_list (static_final_declaration (identifier) @definition.name) @definition.constant))
-(program (initialized_identifier_list (initialized_identifier (identifier) @definition.name) @definition.variable))
+    [(initialized_identifier_list (initialized_identifier . (identifier) @definition.name))
+     (static_final_declaration_list (static_final_declaration . (identifier) @definition.name))]) @definition.field)
+(program (static_final_declaration_list (static_final_declaration . (identifier) @definition.name) @definition.constant))
+(program (initialized_identifier_list (initialized_identifier . (identifier) @definition.name) @definition.variable))
 
 ; Calls. `f()`: an identifier directly followed by an argument selector.
 ((identifier) @call.name . (selector (argument_part)))
@@ -86,3 +86,84 @@
 (new_expression (type_identifier) @call.receiver . (identifier) @call.name . (arguments))
 (const_object_expression (type_identifier) @call.name . (arguments))
 (const_object_expression (type_identifier) @call.receiver . (identifier) @call.name . (arguments))
+
+; Supertypes: `extends`, `with`, `implements`, and a mixin's `on`.
+(class_definition
+  name: (identifier) @definition.name
+  superclass: (superclass (type_identifier) @definition.supertype))
+(class_definition
+  name: (identifier) @definition.name
+  superclass: (superclass (mixins (type_identifier) @definition.supertype)))
+(class_definition
+  name: (identifier) @definition.name
+  interfaces: (interfaces (type_identifier) @definition.supertype))
+(mixin_declaration (mixin) . (identifier) @definition.name (type_identifier) @definition.supertype)
+(mixin_declaration (mixin) . (identifier) @definition.name (interfaces (type_identifier) @definition.supertype))
+
+; Bindings. A declared type is a type identifier, optionally followed by
+; type arguments, directly before the name.
+(formal_parameter name: (identifier) @binding.name)
+; Untyped closure parameters carry no `name` field.
+(formal_parameter . (identifier) @binding.name .)
+(formal_parameter (type_identifier) @binding.type . name: (identifier) @binding.name)
+(formal_parameter (type_identifier) @binding.type . (nullable_type) . name: (identifier) @binding.name)
+(formal_parameter
+  (type_identifier) @binding.type . (type_arguments) @binding.type . name: (identifier) @binding.name)
+(formal_parameter
+  (type_identifier) @binding.type . (type_arguments) @binding.type . (nullable_type) . name: (identifier) @binding.name)
+(initialized_variable_definition name: (identifier) @binding.name)
+(initialized_variable_definition (type_identifier) @binding.type . name: (identifier) @binding.name)
+(initialized_variable_definition (type_identifier) @binding.type . (nullable_type) . name: (identifier) @binding.name)
+(initialized_variable_definition
+  (type_identifier) @binding.type . (type_arguments) @binding.type . name: (identifier) @binding.name)
+(initialized_variable_definition
+  (type_identifier) @binding.type . (type_arguments) @binding.type . (nullable_type) . name: (identifier) @binding.name)
+(for_loop_parts name: (identifier) @binding.name)
+(for_loop_parts (type_identifier) @binding.type . name: (identifier) @binding.name)
+(catch_parameters (identifier) @binding.name)
+(program (static_final_declaration_list (static_final_declaration . (identifier) @binding.name)))
+(program (initialized_identifier_list (initialized_identifier . (identifier) @binding.name)))
+
+; Types evident from an untyped initialiser: `Foo(…)`, `Foo.named(…)`,
+; `new Foo(…)`, `const Foo(…)`.
+((initialized_variable_definition
+  . [(final_builtin) (inferred_type) (const_builtin)]
+  . name: (identifier) @binding.name
+  . value: (identifier) @binding.type
+  . value: (selector (argument_part)) .)
+  (#match? @binding.type "^_?[A-Z]"))
+((initialized_variable_definition
+  . [(final_builtin) (inferred_type) (const_builtin)]
+  . name: (identifier) @binding.name
+  . value: (identifier) @binding.type
+  . value: (selector (unconditional_assignable_selector))
+  . value: (selector (argument_part)) .)
+  (#match? @binding.type "^_?[A-Z]"))
+(initialized_variable_definition
+  . [(final_builtin) (inferred_type) (const_builtin)]
+  . name: (identifier) @binding.name
+  . value: [(new_expression . (type_identifier) @binding.type) (const_object_expression . (type_identifier) @binding.type)] .)
+((static_final_declaration
+  . (identifier) @binding.name
+  . (identifier) @binding.type
+  . (selector (argument_part)) .)
+  (#match? @binding.type "^_?[A-Z]"))
+((static_final_declaration
+  . (identifier) @binding.name
+  . (identifier) @binding.type
+  . (selector (unconditional_assignable_selector))
+  . (selector (argument_part)) .)
+  (#match? @binding.type "^_?[A-Z]"))
+(static_final_declaration
+  . (identifier) @binding.name
+  . [(new_expression . (type_identifier) @binding.type) (const_object_expression . (type_identifier) @binding.type)] .)
+
+; Type parameters, with the declaration that declares them: a function's
+; signature and its sibling body together.
+(_ type_parameters: (type_parameters (type_parameter . (type_identifier) @type_parameter.name))) @type_parameter.owner
+((function_signature (type_parameters (type_parameter . (type_identifier) @type_parameter.name))) @type_parameter.owner
+  . (function_body) @type_parameter.owner)
+((method_signature
+  (function_signature (type_parameters (type_parameter . (type_identifier) @type_parameter.name)))) @type_parameter.owner
+  . (function_body) @type_parameter.owner)
+(function_signature (type_parameters (type_parameter . (type_identifier) @type_parameter.name))) @type_parameter.owner

@@ -69,9 +69,7 @@ void main() {
       await saveScreenshot(tester, 'sample_overview_$theme');
     });
 
-    screenshotTest('composer with a multi-line range ($theme)', (
-      tester,
-    ) async {
+    screenshotTest('composer with a multi-line range ($theme)', (tester) async {
       await _open(tester, selected: _route, dark: dark);
       await tester.tap(_plus('${_headLine(_route, 'authorize(req)?;')}'));
       await tester.pump();

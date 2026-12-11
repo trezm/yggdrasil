@@ -18,6 +18,7 @@ void main() {
   test('definitions: decorators and comments belong to the definition', () {
     expect(describeDefs(symbols), [
       'L5 constant MAX_RETRIES @5',
+      'L6 variable default_name @6',
       'L9-11 function helper @10',
       'L14-40 type Config @15',
       'L18 field Config.name @18',

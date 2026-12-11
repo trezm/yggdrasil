@@ -15,6 +15,7 @@ void main() {
       test('definitions', () {
         expect(symbols.hasErrors, isFalse);
         expect(describeDefs(symbols), [
+          'L3 variable app @3',
           'L3 function createApplication @3',
           'L5-10 method app.init @8',
           'L12-13 method app.handle @13',
@@ -67,8 +68,11 @@ void main() {
       );
     }
     final symbols = (await analyzer.symbols('lib/application.js', '$source'))!;
-    expect(symbols.defs, hasLength(count));
-    for (final (i, d) in symbols.defs.indexed) {
+    // `var app = …` is a top-level variable.
+    expect(describeDefs(symbols).first, 'L3 variable app @3');
+    final methods = symbols.defs.skip(1).toList();
+    expect(methods, hasLength(count));
+    for (final (i, d) in methods.indexed) {
       expect(d.qualifiedName, 'app.m$i');
       expect(d.kind, SymbolKind.method);
       expect(d.scope, ['app']);

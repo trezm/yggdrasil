@@ -71,10 +71,8 @@ class _OpenPullRequestCardState extends State<OpenPullRequestCard> {
                 controller: _input,
                 onSubmitted: (_) => _open(),
                 decoration: InputDecoration(
-                  labelText: 'Pull request',
-                  hintText:
-                      'https://github.com/owner/repo/pull/123 or '
-                      'owner/repo#123',
+                  labelText: 'Pull request URL or owner/repo#123',
+                  hintText: 'https://github.com/owner/repo/pull/123',
                   errorText: _inputError,
                   errorMaxLines: 3,
                 ),

@@ -56,10 +56,16 @@ tree, the definitions and the calls of a file.
 | `@definition.scope` | An explicit scope, reduced like `.name.type` and appended after the enclosing containers (Go receivers; `obj` in JS `obj.f = function …`, `Foo` in `Foo.prototype.f = …`). |
 | `@definition.qualifier` | The `SymbolDef.qualifier` (trait of a Rust impl, name of a Dart extension), reduced like `.name.type`. |
 | `@definition.extent` | Widens the extent of the definition with the same name node (Python decorators, `export`, Dart's sibling function bodies). |
+| `@definition.supertype` | A type the definition extends, implements, mixes in or embeds; several per definition, each reduced like `.name.type`. Reported for types and interfaces only. |
 | `@leading` | Comments, attributes, annotations, decorators. A line made only of such nodes, directly above a definition, joins its span; a blank line stops it. |
 | `@call.name` | Callee name node. |
 | `@call.receiver` | Receiver node(s); several nodes span from the first to the last. |
 | `@call.receiver.path` | Same, and sets `CallRef.viaPath` (Rust `a::b::f()`). |
+| `@call.arguments` | Optional: the argument group of a call found in unparsed tokens (Rust macro token trees). The call counts only if the group opens with `(` directly after the name, and, without a receiver, the name does not follow `.` or `:`. |
+| `@binding.name` | A name bound to a value: parameter, local, receiver, loop/pattern/catch variable, file-level variable. Merged by name node. |
+| `@binding.type` | Its declared type, or the type an initialiser makes evident (`Foo(…)`, `new Foo()`, `Foo::new()`, `Foo{}`); several nodes span first to last. Reduced to the simple type names, outermost first (`&mut App<R, T>` → `App, R, T`); arrays, slices and function types give none. Only used when the match binds one name; of several matches the widest type wins. |
+| `@binding.type.factory` | Instead of `.type`: a factory callee whose leading `New` is dropped (Go `NewFoo()` → `Foo`). |
+| `@type_parameter.name` / `@type_parameter.owner` | A type parameter and the node(s) of the definition declaring it. A binding type that is a type parameter of an enclosing owner is dropped; in the outermost position it empties the list. |
 | `@_…` | Helper captures that only predicates read (`#eq? @_prototype "prototype"`); otherwise ignored. |
 
 Rules applied in Dart, identical for every language:
@@ -106,6 +112,8 @@ when the query is compiled.
 5. `dart run tool/embed_queries.dart`.
 6. `lib/src/languages.dart`: a `LanguageSpec` row (id, extensions,
    `scopeSeparator`, shared query keys if any).
-7. `test/<id>_test.dart` with a fixture covering every construct; add the
-   fixture to `test/robustness_test.dart`; update `THIRD_PARTY.md`.
+7. `test/<id>_test.dart` with a fixture covering every construct, and a
+   group in `test/evidence_test.dart` with an `evidence.<ext>` fixture for
+   bindings, supertypes and type parameters; add both fixtures to
+   `test/robustness_test.dart`; update `THIRD_PARTY.md`.
 8. `dart analyze`, `dart format .`, `dart test`.

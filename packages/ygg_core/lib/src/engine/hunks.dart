@@ -45,3 +45,47 @@ int headPositionOf(int baseLine, List<Hunk> hunks) {
   }
   return baseLine + delta;
 }
+
+/// The alignment of a file's unchanged lines: which head line each base line
+/// became.
+final class LineAlignment {
+  LineAlignment(List<Hunk> hunks) {
+    for (final h in hunks) {
+      var nextHead = firstLineOn(h, DiffSide.head);
+      var nextBase = firstLineOn(h, DiffSide.base);
+      _starts.add(nextBase);
+      for (final l in h.lines) {
+        if (l.baseLine != null) {
+          _inHunks[l.baseLine!] = l.headLine;
+          nextBase = l.baseLine! + 1;
+        }
+        if (l.headLine != null) nextHead = l.headLine! + 1;
+      }
+      _ends.add(nextBase - 1);
+      _deltas.add(nextHead - nextBase);
+    }
+  }
+
+  final List<int> _starts = [];
+  final List<int> _ends = [];
+  final List<int> _deltas = [];
+  final Map<int, int?> _inHunks = {};
+
+  /// The head line of base line [baseLine], or null when it was removed.
+  int? headOf(int baseLine) {
+    // Last hunk starting at or before the line.
+    var lo = 0, hi = _starts.length;
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      if (_starts[mid] <= baseLine) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    if (lo == 0) return baseLine;
+    final h = lo - 1;
+    if (baseLine <= _ends[h]) return _inHunks[baseLine];
+    return baseLine + _deltas[h];
+  }
+}

@@ -19,7 +19,8 @@ void main() {
       c.rows.where((r) => r.isHeader).map((r) => r.section),
       ForestSection.values,
     );
-    // 22 call tree nodes (incl. repeat/cycle), 3 declarations, 7 others.
+    // 22 call and test tree nodes (incl. repeat/cycle), 3 declarations,
+    // 7 others.
     expect(c.rows.where((r) => !r.isHeader), hasLength(22 + 3 + 7));
   });
 
@@ -51,6 +52,11 @@ void main() {
     c.setExpanded('src/main.rs#main', false);
     expect(
       c.next('src/main.rs#main'),
+      'web/src/views/requests.ts#renderRequests',
+    );
+    // The Tests section follows the call trees.
+    expect(
+      c.next('web/src/api/client.ts#ApiClient.withTimeout'),
       'src/server.rs#tests::slow_requests_time_out',
     );
   });

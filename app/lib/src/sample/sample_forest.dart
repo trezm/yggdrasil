@@ -5,7 +5,8 @@ library;
 import 'package:ygg_core/model.dart';
 
 /// Expands [roots] depth-first, children in call-site order ([order] holds
-/// each edge's first call site position). Throws when a callable is missing.
+/// each edge's first call site position); roots that are test callables form
+/// [ChangeForest.tests]. Throws when a callable is missing.
 ChangeForest buildSampleForest(
   ChangeGraph graph,
   List<String> roots,
@@ -43,8 +44,16 @@ ChangeForest buildSampleForest(
     for (final b in graph.blocks.values)
       if (test(b)) TreeNode(blockId: b.id),
   ];
+  bool isTest(TreeNode n) => graph.blocks[n.blockId]?.isTest ?? false;
   return ChangeForest(
-    callTrees: trees,
+    callTrees: [
+      for (final t in trees)
+        if (!isTest(t)) t,
+    ],
+    tests: [
+      for (final t in trees)
+        if (isTest(t)) t,
+    ],
     declarations: flat((b) => b.kind == BlockKind.container),
     others: flat(
       (b) => b.kind == BlockKind.fileScope || b.kind == BlockKind.file,

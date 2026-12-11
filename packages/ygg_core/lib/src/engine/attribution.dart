@@ -5,14 +5,19 @@ import '../model/change_graph.dart';
 import '../model/diff.dart';
 import '../model/symbols.dart';
 import 'hunks.dart';
+import 'test_code.dart';
 
 /// The block id owning a changed line at [line] on [side], or null when the
 /// definition that owns that line has no block (it is unchanged).
 typedef BlockOwner = String? Function(DiffSide side, int line);
 
+/// Whether [line] on [side] lies inside a callable definition that owns
+/// lines (an outermost callable).
+typedef CallableTest = bool Function(DiffSide side, int line);
+
 /// The blocks of one file and the line → block mapping they came from.
 final class FileAttribution {
-  FileAttribution._(this.change, this.blocks, this.ownerOf);
+  FileAttribution._(this.change, this.blocks, this.ownerOf, this.inCallable);
 
   final FileChange change;
 
@@ -23,21 +28,29 @@ final class FileAttribution {
   /// single [BlockKind.file] block.
   final BlockOwner ownerOf;
 
+  /// Whether a line is inside a callable definition. Always false for a
+  /// whole-file attribution.
+  final CallableTest inCallable;
+
   /// Whether the file is a single [BlockKind.file] block.
   bool get isWholeFile =>
       blocks.length == 1 && blocks.single.kind == BlockKind.file;
 }
 
-/// Whether [def] takes part in attribution.
-bool isAttributable(SymbolDef def) =>
-    def.kind.isCallable || def.kind.isContainer;
+/// The pairing key of a definition: `(kind class, qualifiedName,
+/// qualifier)`, where the kind class is `callable` for every callable kind
+/// and the symbol kind's name otherwise.
+typedef PairingKey = (
+  String kindClass,
+  String qualifiedName,
+  String? qualifier,
+);
 
-/// The pairing key of a definition: `(callable|container, qualifiedName,
-/// qualifier)`.
-typedef PairingKey = (bool callable, String qualifiedName, String? qualifier);
-
-PairingKey pairingKeyOf(SymbolDef def) =>
-    (def.kind.isCallable, def.qualifiedName, def.qualifier);
+PairingKey pairingKeyOf(SymbolDef def) => (
+  def.kind.isCallable ? 'callable' : def.kind.name,
+  def.qualifiedName,
+  def.qualifier,
+);
 
 /// The natural id of a definition block. [ordinal] is the index of the
 /// definition among the definitions of its file and side that share its
@@ -83,8 +96,14 @@ FileAttribution attributeWholeFile(
     additions: counts.additions,
     deletions: counts.deletions,
     language: language,
+    isTest: isTestPath(change.path),
   );
-  return FileAttribution._(change, [block], (_, _) => block.id);
+  return FileAttribution._(
+    change,
+    [block],
+    (_, _) => block.id,
+    (_, _) => false,
+  );
 }
 
 ChangeType _fileChangeType(FileStatus status) => switch (status) {
@@ -98,6 +117,11 @@ ChangeType _fileChangeType(FileStatus status) => switch (status) {
 /// added lines (§1.1). A side without symbols has no definitions: its changed
 /// lines belong to file scope.
 ///
+/// Owners, in order of precedence: the outermost callable, the innermost
+/// container, the top-level declaration (a constant, variable, type alias,
+/// ... outside every callable and container; it becomes a
+/// [BlockKind.container] block), file scope.
+///
 /// Pass the same [usedIds] to every call of one analysis to keep block ids
 /// unique across files.
 FileAttribution attributeFile(
@@ -109,22 +133,7 @@ FileAttribution attributeFile(
   final base = _SideIndex(baseSymbols);
   final head = _SideIndex(headSymbols);
 
-  // Pair base definitions with head definitions: i-th occurrence of a key
-  // with the i-th.
-  final headByKey = <PairingKey, List<int>>{};
-  for (var i = 0; i < head.defs.length; i++) {
-    (headByKey[pairingKeyOf(head.defs[i])] ??= []).add(i);
-  }
-  final baseToHead = List<int>.filled(base.defs.length, -1);
-  final headToBase = List<int>.filled(head.defs.length, -1);
-  for (var i = 0; i < base.defs.length; i++) {
-    final candidates = headByKey[pairingKeyOf(base.defs[i])];
-    final ordinal = base.ordinals[i];
-    if (candidates != null && ordinal < candidates.length) {
-      baseToHead[i] = candidates[ordinal];
-      headToBase[candidates[ordinal]] = i;
-    }
-  }
+  final (baseToHead, headToBase) = _pair(base.defs, head.defs, change.hunks);
 
   // Count changed lines per owner. Owners: head def index, removed base def
   // index, or file scope.
@@ -159,6 +168,7 @@ FileAttribution attributeFile(
 
   final path = change.path;
   final language = headSymbols?.language ?? baseSymbols?.language;
+  final isTest = isTestPath(path);
   ChangeBlock defBlock(
     String id,
     SymbolDef def,
@@ -183,6 +193,7 @@ FileAttribution attributeFile(
     additions: additions,
     deletions: deletions,
     language: language,
+    isTest: isTest || isTestScope([...def.scope, if (_isModule(def)) def.name]),
   );
 
   // Blocks in block order: definitions by head position, then file scope. A
@@ -265,6 +276,7 @@ FileAttribution attributeFile(
         additions: scopeAdd,
         deletions: scopeDel,
         language: language,
+        isTest: isTest,
       ),
     );
   }
@@ -280,13 +292,99 @@ FileAttribution attributeFile(
     return h >= 0 ? headIds[h] : removedIds[b];
   }
 
-  return FileAttribution._(change, blocks, ownerOf);
+  return FileAttribution._(
+    change,
+    blocks,
+    ownerOf,
+    (side, line) => (side == DiffSide.head ? head : base).inCallable(line),
+  );
 }
 
-/// The attributable definitions of one side and a per-line owner table.
+bool _isModule(SymbolDef def) => def.kind == SymbolKind.module;
+
+/// Pairs base and head definitions with equal [PairingKey]s (§1.1). A key
+/// with one definition on each side pairs them; otherwise pairs are taken by
+/// the number of unchanged lines they share, most first, and the rest in
+/// order of appearance. Returns the head index of each base definition and
+/// the base index of each head definition (-1: unpaired).
+(List<int>, List<int>) _pair(
+  List<SymbolDef> base,
+  List<SymbolDef> head,
+  List<Hunk> hunks,
+) {
+  final baseToHead = List<int>.filled(base.length, -1);
+  final headToBase = List<int>.filled(head.length, -1);
+  final groups = <PairingKey, (List<int>, List<int>)>{};
+  for (var i = 0; i < base.length; i++) {
+    (groups[pairingKeyOf(base[i])] ??= ([], [])).$1.add(i);
+  }
+  for (var i = 0; i < head.length; i++) {
+    (groups[pairingKeyOf(head[i])] ??= ([], [])).$2.add(i);
+  }
+  LineAlignment? alignment;
+  void link(int b, int h) {
+    baseToHead[b] = h;
+    headToBase[h] = b;
+  }
+
+  for (final (bs, hs) in groups.values) {
+    if (bs.isEmpty || hs.isEmpty) continue;
+    if (bs.length == 1 && hs.length == 1) {
+      link(bs.single, hs.single);
+      continue;
+    }
+    alignment ??= LineAlignment(hunks);
+    final candidates = <(int shared, int b, int h)>[];
+    for (final b in bs) {
+      final span = base[b].span;
+      final mapped = <int>[
+        for (var l = span.start; l <= span.end; l++) ?alignment.headOf(l),
+      ];
+      for (final h in hs) {
+        final shared = _countWithin(mapped, head[h].span);
+        if (shared > 0) candidates.add((shared, b, h));
+      }
+    }
+    candidates.sort((x, y) {
+      if (x.$1 != y.$1) return y.$1.compareTo(x.$1);
+      if (x.$2 != y.$2) return x.$2.compareTo(y.$2);
+      return x.$3.compareTo(y.$3);
+    });
+    for (final (_, b, h) in candidates) {
+      if (baseToHead[b] < 0 && headToBase[h] < 0) link(b, h);
+    }
+    final restBase = bs.where((b) => baseToHead[b] < 0).toList();
+    final restHead = hs.where((h) => headToBase[h] < 0).toList();
+    for (var k = 0; k < restBase.length && k < restHead.length; k++) {
+      link(restBase[k], restHead[k]);
+    }
+  }
+  return (baseToHead, headToBase);
+}
+
+/// How many of the ascending [lines] lie in [span].
+int _countWithin(List<int> lines, LineSpan span) {
+  int lowerBound(int value) {
+    var lo = 0, hi = lines.length;
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      if (lines[mid] < value) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    return lo;
+  }
+
+  return lowerBound(span.end + 1) - lowerBound(span.start);
+}
+
+/// The definitions of one side that can own lines, and a per-line owner
+/// table.
 final class _SideIndex {
   factory _SideIndex(FileSymbols? symbols) {
-    final all = [...?symbols?.defs.where(isAttributable)];
+    final all = [...?symbols?.defs];
     // Outer before inner (start ascending, end descending), whatever order the
     // analyzer listed them in.
     final order = [for (var i = 0; i < all.length; i++) i]
@@ -296,16 +394,24 @@ final class _SideIndex {
         if (a.end != b.end) return b.end.compareTo(a.end);
         return x.compareTo(y);
       });
-    // Definitions nested inside a callable can never own a line and take no
-    // part in pairing (§1.1): drop them. In this order, a definition lies
-    // inside an earlier callable iff it ends no later than the furthest
-    // reaching callable seen so far.
+    // Keep callables and containers that are not inside a callable (§1.1:
+    // nested definitions own nothing and take no part in pairing), and other
+    // declarations only at top level. In this order, a definition lies inside
+    // an earlier one iff it ends no later than the furthest reaching one seen
+    // so far.
     final keep = List<bool>.filled(all.length, false);
-    var callableEnd = 0;
+    var callableEnd = 0, containerEnd = 0;
     for (final i in order) {
-      if (all[i].span.end <= callableEnd) continue;
+      final d = all[i];
+      if (d.span.end <= callableEnd) continue;
+      if (d.kind.isCallable) {
+        callableEnd = d.span.end;
+      } else if (d.kind.isContainer) {
+        if (d.span.end > containerEnd) containerEnd = d.span.end;
+      } else if (d.span.end <= containerEnd) {
+        continue;
+      }
       keep[i] = true;
-      if (all[i].kind.isCallable) callableEnd = all[i].span.end;
     }
     final newIndex = List<int>.filled(all.length, -1);
     final defs = <SymbolDef>[];
@@ -327,34 +433,47 @@ final class _SideIndex {
     }
     final callable = List<int>.filled(maxLine + 1, -1);
     final container = List<int>.filled(maxLine + 1, -1);
+    final declaration = List<int>.filled(maxLine + 1, -1);
     // Painted outer before inner, so the last container to claim a line is
     // the innermost one.
     for (final o in order) {
       final i = newIndex[o];
       if (i < 0) continue;
       final d = defs[i];
+      final table = d.kind.isCallable
+          ? callable
+          : d.kind.isContainer
+          ? container
+          : declaration;
       for (var l = d.span.start; l <= d.span.end; l++) {
-        if (d.kind.isCallable) {
-          if (callable[l] < 0) callable[l] = i;
-        } else {
-          container[l] = i;
-        }
+        if (!d.kind.isCallable || table[l] < 0) table[l] = i;
       }
     }
-    return _SideIndex._(defs, ordinals, callable, container);
+    return _SideIndex._(defs, ordinals, callable, container, declaration);
   }
 
-  _SideIndex._(this.defs, this.ordinals, this._callable, this._container);
+  _SideIndex._(
+    this.defs,
+    this.ordinals,
+    this._callable,
+    this._container,
+    this._declaration,
+  );
 
   final List<SymbolDef> defs;
   final List<int> ordinals;
   final List<int> _callable;
   final List<int> _container;
+  final List<int> _declaration;
 
   /// Index into [defs] of the owner of [line], or -1 for file scope.
   int owner(int line) {
     if (line < 0 || line >= _callable.length) return -1;
-    final c = _callable[line];
-    return c >= 0 ? c : _container[line];
+    if (_callable[line] >= 0) return _callable[line];
+    if (_container[line] >= 0) return _container[line];
+    return _declaration[line];
   }
+
+  bool inCallable(int line) =>
+      line >= 0 && line < _callable.length && _callable[line] >= 0;
 }

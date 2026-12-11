@@ -24,9 +24,16 @@ final symbolCaptureNames = {
   'definition.scope',
   'definition.qualifier',
   'definition.extent',
+  'definition.supertype',
+  'binding.name',
+  'binding.type',
+  'binding.type.factory',
+  'type_parameter.name',
+  'type_parameter.owner',
   'call.name',
   'call.receiver',
   'call.receiver.path',
+  'call.arguments',
   for (final kind in definitionKinds.keys) 'definition.$kind',
 };
 
@@ -57,6 +64,8 @@ FileSymbols extractSymbols({
   final defs = <int, _Def>{};
   final calls = <int, _Call>{};
   final leading = <(int, int)>[];
+  final bindings = <int, _Binding>{};
+  final typeParameters = _TypeParameters();
 
   for (final match in result.matches) {
     Capture? name;
@@ -66,9 +75,18 @@ FileSymbols extractSymbols({
     Capture? scope;
     Capture? qualifier;
     Capture? callName;
+    Capture? callArguments;
     final extents = <Capture>[];
     final receivers = <Capture>[];
     var viaPath = false;
+    final supertypes = <Capture>[];
+    final bindingNames = <Capture>[];
+    int? typeStart;
+    int? typeEnd;
+    var bindingTypeIsFactory = false;
+    final parameterNames = <Capture>[];
+    int? ownerStart;
+    int? ownerEnd;
     for (final capture in match.captures) {
       final role = roles[capture.id];
       switch (role.type) {
@@ -95,6 +113,34 @@ FileSymbols extractSymbols({
         case _RoleType.pathReceiver:
           receivers.add(capture);
           viaPath = true;
+        case _RoleType.callArguments:
+          callArguments = capture;
+        case _RoleType.supertype:
+          supertypes.add(capture);
+        case _RoleType.bindingName:
+          bindingNames.add(capture);
+        case _RoleType.bindingType || _RoleType.bindingFactory:
+          // Several nodes span from the first to the last (Dart's
+          // `Foo<Bar> x` is a type identifier and sibling type arguments).
+          if (typeStart == null || capture.startByte < typeStart) {
+            typeStart = capture.startByte;
+          }
+          if (typeEnd == null || capture.endByte > typeEnd) {
+            typeEnd = capture.endByte;
+          }
+          if (role.type == _RoleType.bindingFactory) {
+            bindingTypeIsFactory = true;
+          }
+        case _RoleType.typeParameter:
+          parameterNames.add(capture);
+        case _RoleType.typeParameterOwner:
+          // Several nodes span, like a Dart signature and its sibling body.
+          if (ownerStart == null || capture.startByte < ownerStart) {
+            ownerStart = capture.startByte;
+          }
+          if (ownerEnd == null || capture.endByte > ownerEnd) {
+            ownerEnd = capture.endByte;
+          }
         case _RoleType.helper:
       }
     }
@@ -113,9 +159,49 @@ FileSymbols extractSymbols({
       }
       def.scope ??= scope;
       def.qualifier ??= qualifier;
+      for (final supertype in supertypes) {
+        def.supertypes[supertype.startByte] = supertype;
+      }
     }
 
-    if (callName != null) {
+    for (final bindingName in bindingNames) {
+      final binding = bindings.putIfAbsent(
+        bindingName.startByte,
+        () => _Binding(bindingName),
+      );
+      // Types only bind when the match names one binding: a type next to a
+      // pattern of several names belongs to none of them in particular.
+      // Of several matches typing one name, the widest type wins (`Foo<Bar>`
+      // over `Foo`).
+      if (typeStart != null &&
+          bindingNames.length == 1 &&
+          (binding.typeStart == null ||
+              (typeStart <= binding.typeStart! &&
+                  typeEnd! >= binding.typeEnd!))) {
+        binding.typeStart = typeStart;
+        binding.typeEnd = typeEnd;
+        binding.typeIsFactory = bindingTypeIsFactory;
+      }
+    }
+
+    if (ownerStart != null) {
+      for (final parameter in parameterNames) {
+        typeParameters.add(
+          source.slice(parameter.startByte, parameter.endByte),
+          ownerStart,
+          ownerEnd!,
+        );
+      }
+    }
+
+    if (callName != null &&
+        (callArguments == null ||
+            _directlyApplied(
+              source,
+              callName,
+              callArguments,
+              hasReceiver: receivers.isNotEmpty,
+            ))) {
       final call = _Call(callName, match.pattern, receivers, viaPath: viaPath);
       final existing = calls[callName.startByte];
       if (existing == null || call.preferredOver(existing)) {
@@ -132,14 +218,51 @@ FileSymbols extractSymbols({
   );
   final callRefs = calls.values.toList()
     ..sort((a, b) => a.name.startByte.compareTo(b.name.startByte));
+  final bindingList = bindings.values.toList()
+    ..sort((a, b) => a.name.startByte.compareTo(b.name.startByte));
+  typeParameters.index();
 
   return FileSymbols(
     language: language.id,
     defs: symbols,
     calls: [for (final call in callRefs) call.toCallRef(source)],
+    bindings: [
+      for (final binding in bindingList)
+        binding.toLocalBinding(source, typeParameters),
+    ],
     hasErrors: result.incomplete,
   );
 }
+
+/// Whether [arguments] is a parenthesised group directly after [name], with
+/// nothing but whitespace between: `f (x)` in a token tree, not `f, (x)`.
+/// Without a receiver, the name must not follow a `.` or `:` either (the
+/// `g` of `x.f().g()`, whose receiver the query could not capture).
+bool _directlyApplied(
+  SourceText source,
+  Capture name,
+  Capture arguments, {
+  required bool hasReceiver,
+}) {
+  final bytes = source.utf8;
+  if (!hasReceiver) {
+    var b = name.startByte - 1;
+    while (b >= 0 && _isSpaceByte(bytes[b])) {
+      b--;
+    }
+    if (b >= 0 && (bytes[b] == 0x2E || bytes[b] == 0x3A)) return false;
+  }
+  if (arguments.startByte >= bytes.length ||
+      bytes[arguments.startByte] != 0x28) {
+    return false;
+  }
+  for (var b = name.endByte; b < arguments.startByte; b++) {
+    if (!_isSpaceByte(bytes[b])) return false;
+  }
+  return true;
+}
+
+bool _isSpaceByte(int c) => c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D;
 
 List<SymbolDef> _resolveDefinitions(
   LanguageSpec language,
@@ -257,6 +380,9 @@ List<SymbolDef> _resolveDefinitions(
         nameLine: def.name.startRow + 1,
         scope: scope,
         qualifier: qualifier,
+        supertypes: kind == SymbolKind.type || kind == SymbolKind.interface
+            ? def.supertypeNames(source)
+            : const [],
         qualifiedName: [...scope, name].join(language.scopeSeparator),
       ),
     );
@@ -309,6 +435,13 @@ enum _RoleType {
   callName,
   receiver,
   pathReceiver,
+  callArguments,
+  supertype,
+  bindingName,
+  bindingType,
+  bindingFactory,
+  typeParameter,
+  typeParameterOwner,
   helper,
 }
 
@@ -326,6 +459,13 @@ final class _Role {
     'call.name' => const _Role(_RoleType.callName),
     'call.receiver' => const _Role(_RoleType.receiver),
     'call.receiver.path' => const _Role(_RoleType.pathReceiver),
+    'call.arguments' => const _Role(_RoleType.callArguments),
+    'definition.supertype' => const _Role(_RoleType.supertype),
+    'binding.name' => const _Role(_RoleType.bindingName),
+    'binding.type' => const _Role(_RoleType.bindingType),
+    'binding.type.factory' => const _Role(_RoleType.bindingFactory),
+    'type_parameter.name' => const _Role(_RoleType.typeParameter),
+    'type_parameter.owner' => const _Role(_RoleType.typeParameterOwner),
     _ when name.startsWith('definition.') => _Role(
       _RoleType.kind,
       definitionKinds[name.substring('definition.'.length)] ??
@@ -357,6 +497,20 @@ final class _Def {
   Capture? qualifier;
   int startRow = 0;
   int endRow = 0;
+
+  /// `@definition.supertype` nodes by start byte.
+  final supertypes = <int, Capture>{};
+
+  List<String> supertypeNames(SourceText source) {
+    final starts = supertypes.keys.toList()..sort();
+    final names = <String>[];
+    for (final start in starts) {
+      final node = supertypes[start]!;
+      final name = typeName(source.slice(node.startByte, node.endByte));
+      if (name.isNotEmpty && !names.contains(name)) names.add(name);
+    }
+    return names;
+  }
 
   void widen(int from, int to) {
     if (from < start) start = from;
@@ -435,6 +589,166 @@ final class _Call {
     );
   }
 }
+
+final class _Binding {
+  _Binding(this.name);
+
+  final Capture name;
+  int? typeStart;
+  int? typeEnd;
+  bool typeIsFactory = false;
+
+  LocalBinding toLocalBinding(SourceText source, _TypeParameters parameters) {
+    var types = const <String>[];
+    if (typeStart case final start?) {
+      final text = source.slice(start, typeEnd!);
+      if (typeIsFactory) {
+        final name = typeName(text);
+        types = name.length > _factoryPrefix.length
+            ? [name.substring(_factoryPrefix.length)]
+            : const [];
+      } else {
+        types = simpleTypeNames(text);
+      }
+      // Type parameters say nothing about the concrete type: one in the
+      // outermost position empties the list, others are dropped.
+      bool isParameter(String t) => parameters.covers(t, name.startByte);
+      if (types.isNotEmpty && isParameter(types.first)) {
+        types = const [];
+      } else {
+        types = [
+          for (final t in types)
+            if (!isParameter(t)) t,
+        ];
+      }
+    }
+    return LocalBinding(
+      name: source.slice(name.startByte, name.endByte),
+      line: name.startRow + 1,
+      types: types,
+    );
+  }
+}
+
+/// The prefix a `@binding.type.factory` callee drops (`NewServer` → `Server`).
+const _factoryPrefix = 'New';
+
+/// Type parameters (`<T>`, `[T any]`) with the extent of the definition that
+/// declares them, answering "is `T` a type parameter at this position?".
+final class _TypeParameters {
+  final _byName = <String, List<(int, int)>>{};
+  final _parents = <String, List<int>>{};
+
+  void add(String name, int start, int end) =>
+      (_byName[name] ??= []).add((start, end));
+
+  /// Sorts the owners of each name and links each to the nearest owner that
+  /// encloses it (owners are syntax nodes: they nest or are disjoint).
+  void index() {
+    for (final MapEntry(key: name, value: owners) in _byName.entries) {
+      owners.sort((a, b) {
+        final byStart = a.$1.compareTo(b.$1);
+        return byStart != 0 ? byStart : b.$2.compareTo(a.$2);
+      });
+      final parents = List<int>.filled(owners.length, -1);
+      final stack = <int>[];
+      for (var i = 0; i < owners.length; i++) {
+        while (stack.isNotEmpty && owners[stack.last].$2 <= owners[i].$1) {
+          stack.removeLast();
+        }
+        if (stack.isNotEmpty) parents[i] = stack.last;
+        stack.add(i);
+      }
+      _parents[name] = parents;
+    }
+  }
+
+  bool covers(String name, int position) {
+    final owners = _byName[name];
+    if (owners == null) return false;
+    // The last owner starting at or before [position], then outwards.
+    var low = 0;
+    var high = owners.length - 1;
+    var candidate = -1;
+    while (low <= high) {
+      final mid = (low + high) >> 1;
+      if (owners[mid].$1 <= position) {
+        candidate = mid;
+        low = mid + 1;
+      } else {
+        high = mid - 1;
+      }
+    }
+    final parents = _parents[name]!;
+    while (candidate >= 0) {
+      if (position < owners[candidate].$2) return true;
+      candidate = parents[candidate];
+    }
+    return false;
+  }
+}
+
+/// The simple type names in a type expression, outermost first: path
+/// prefixes, lifetimes, string literals and type-level keywords dropped.
+/// `&'a mut App<R, T>` → `[App, R, T]`, `Box<dyn Tr>` → `[Box, Tr]`,
+/// `http.ResponseWriter` → `[ResponseWriter]`, `Optional[Foo]` →
+/// `[Optional, Foo]`. Function types and arrays or slices (`Foo[]`, `[]Foo`)
+/// name no receiver type: `[]`.
+List<String> simpleTypeNames(String text) {
+  if (_functionType.hasMatch(text) || text.contains('[]')) return const [];
+  final names = <String>[];
+  for (final m in _identifier.allMatches(text)) {
+    final start = m.start;
+    final end = m.end;
+    if (start > 0 && text[start - 1] == "'") continue;
+    var next = end;
+    while (next < text.length && _isSpace(text.codeUnitAt(next))) {
+      next++;
+    }
+    final rest = text.substring(
+      next,
+      next + 2 > text.length ? text.length : next + 2,
+    );
+    // A path prefix (`fmt::`, `http.`), but not a turbofish (`Vec::<u8>`).
+    final turbofish = rest == '::' && text.startsWith('<', next + 2);
+    if ((rest == '::' && !turbofish) ||
+        (rest.startsWith('.') && !rest.startsWith('..'))) {
+      continue;
+    }
+    final name = m.group(0)!;
+    if (_typeKeywords.contains(name)) continue;
+    names.add(name);
+  }
+  return names;
+}
+
+bool _isSpace(int c) => c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D;
+
+final _functionType = RegExp(
+  r'=>|\bfn\s*\(|\bfunc\s*\(|\bFunction\s*\(|^\s*\(',
+);
+
+const _typeKeywords = {
+  'dyn',
+  'impl',
+  'mut',
+  'const',
+  'static',
+  'final',
+  'var',
+  'late',
+  'required',
+  'covariant',
+  'readonly',
+  'unique',
+  'keyof',
+  'typeof',
+  'infer',
+  'map',
+  'chan',
+  'struct',
+  'interface',
+};
 
 /// Rows that consist only of `@leading` nodes (comments, attributes,
 /// annotations, decorators) and whitespace.

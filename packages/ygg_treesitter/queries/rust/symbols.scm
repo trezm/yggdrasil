@@ -47,3 +47,77 @@
 (macro_invocation macro: (identifier) @call.name)
 (macro_invocation
   macro: (scoped_identifier path: (_) @call.receiver.path name: (identifier) @call.name))
+
+; Calls inside macro arguments, which tree-sitter leaves as token trees:
+; `f(…)`, `x.f(…)` and `A::f(…)` in the arguments (receivers and paths of one
+; segment), up to three token-tree levels deep. `default` is a keyword token
+; there. Macro definitions are not invocations, so `macro_rules!`
+; bodies stay out. `@call.arguments` must directly follow the name and open
+; with `(`.
+(macro_invocation
+  (token_tree [(identifier) "default"] @call.name . (token_tree) @call.arguments))
+(macro_invocation
+  (token_tree (token_tree [(identifier) "default"] @call.name . (token_tree) @call.arguments)))
+(macro_invocation
+  (token_tree (token_tree (token_tree [(identifier) "default"] @call.name . (token_tree) @call.arguments))))
+(macro_invocation
+  (token_tree
+    [(identifier) (self)] @call.receiver . "." . [(identifier) "default"] @call.name . (token_tree) @call.arguments))
+(macro_invocation
+  (token_tree (token_tree
+    [(identifier) (self)] @call.receiver . "." . [(identifier) "default"] @call.name . (token_tree) @call.arguments)))
+(macro_invocation
+  (token_tree (token_tree (token_tree
+    [(identifier) (self)] @call.receiver . "." . [(identifier) "default"] @call.name . (token_tree) @call.arguments))))
+(macro_invocation
+  (token_tree
+    [(identifier) (self) (super) (crate)] @call.receiver.path . "::" . [(identifier) "default"] @call.name . (token_tree) @call.arguments))
+(macro_invocation
+  (token_tree (token_tree
+    [(identifier) (self) (super) (crate)] @call.receiver.path . "::" . [(identifier) "default"] @call.name . (token_tree) @call.arguments)))
+(macro_invocation
+  (token_tree (token_tree (token_tree
+    [(identifier) (self) (super) (crate)] @call.receiver.path . "::" . [(identifier) "default"] @call.name . (token_tree) @call.arguments))))
+
+; Supertraits: `trait A: B + fmt::Debug`.
+(trait_item
+  name: (_) @definition.name
+  bounds: (trait_bounds
+    [(type_identifier) (scoped_type_identifier) (generic_type)] @definition.supertype))
+
+; Bindings: parameters, closure parameters, `let`, loop and pattern
+; variables, statics and consts.
+(parameter pattern: (identifier) @binding.name type: (_) @binding.type)
+(closure_parameters (identifier) @binding.name)
+(let_declaration pattern: (identifier) @binding.name)
+(let_declaration pattern: (identifier) @binding.name type: (_) @binding.type)
+(for_expression pattern: (identifier) @binding.name)
+(tuple_pattern (identifier) @binding.name)
+(tuple_struct_pattern type: (_) (identifier) @binding.name)
+(field_pattern name: (shorthand_field_identifier) @binding.name)
+(field_pattern pattern: (identifier) @binding.name)
+(static_item name: (identifier) @binding.name type: (_) @binding.type)
+(const_item name: (identifier) @binding.name type: (_) @binding.type)
+
+; Types evident from an initialiser without a declared type: `Foo { .. }`,
+; `Foo::new(..)`, `Foo::default()`, `Foo::with_*`, `Foo::from*`,
+; `Foo::new_*` (through a turbofish too), but not inside a method chain.
+(let_declaration
+  pattern: (identifier) @binding.name
+  !type
+  value: (struct_expression name: (_) @binding.type))
+(let_declaration
+  pattern: (identifier) @binding.name
+  !type
+  value: (call_expression
+    function: [
+      (scoped_identifier path: (_) @binding.type name: (identifier) @_constructor)
+      (generic_function
+        function: (scoped_identifier path: (_) @binding.type name: (identifier) @_constructor))])
+  (#match? @binding.type "^([a-z_][a-z0-9_]*::)*[A-Z]")
+  (#match? @_constructor "^(new|default|with_.*|from.*|new_.*)$"))
+
+; Type parameters, with the item that declares them.
+(_
+  type_parameters: (type_parameters
+    (type_parameter name: (_) @type_parameter.name))) @type_parameter.owner

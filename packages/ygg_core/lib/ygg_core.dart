@@ -10,3 +10,4 @@ export 'src/engine/block_diff_builder.dart';
 export 'src/engine/call_graph.dart';
 export 'src/engine/call_resolver.dart';
 export 'src/engine/forest.dart';
+export 'src/engine/test_code.dart';

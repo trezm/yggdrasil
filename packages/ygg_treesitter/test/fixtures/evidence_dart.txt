@@ -1,0 +1,23 @@
+class Store<T> extends Base<T> with Mixin, Other implements Readable, Writable<T> {
+  final Cache cache;
+
+  void load(Key key, List<Item>? items, {required Options options, this.cache}) {
+    final client = Client(1);
+    var named = Client.named();
+    const origin = Point(1, 2);
+    Widget widget = build();
+    final created = new Thing();
+    for (final entry in entries) {}
+    try {} on IOException catch (error, stack) {}
+    list.forEach((element) => element.visit());
+    final result = repo.fetch();
+    T value;
+  }
+}
+
+mixin Mixin on Base implements Readable {}
+
+final registry = Registry();
+final factory = Registry.create();
+
+U identity<U>(U input) => input;

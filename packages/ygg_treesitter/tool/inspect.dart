@@ -1,4 +1,4 @@
-/// Prints the parse tree, definitions and calls of a source file — the
+/// Prints the parse tree, definitions (with supertypes), bindings and calls of a source file — the
 /// starting point when writing or debugging a `symbols.scm` query.
 ///
 /// ```
@@ -36,10 +36,18 @@ Future<void> main(List<String> args) async {
   stdout.writeln('definitions:');
   for (final def in symbols.defs) {
     final qualifier = def.qualifier == null ? '' : '  [${def.qualifier}]';
+    final supertypes = def.supertypes.isEmpty
+        ? ''
+        : '  : ${def.supertypes.join(', ')}';
     stdout.writeln(
       '  ${def.span}  ${def.kind.name.padRight(11)} ${def.qualifiedName}'
-      '$qualifier  (name L${def.nameLine})',
+      '$qualifier$supertypes  (name L${def.nameLine})',
     );
+  }
+  stdout.writeln('bindings:');
+  for (final binding in symbols.bindings) {
+    final types = binding.types.isEmpty ? '' : ': ${binding.types.join(', ')}';
+    stdout.writeln('  L${binding.line}  ${binding.name}$types');
   }
   stdout.writeln('calls:');
   for (final call in symbols.calls) {

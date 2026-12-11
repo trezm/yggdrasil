@@ -4,10 +4,12 @@ library;
 import '../model/change_graph.dart';
 import 'call_graph.dart';
 
-/// Builds the forest of [graph]: call trees over its callable blocks, plus
-/// the flat declaration and other-change lists, all in block order.
+/// Builds the forest of [graph] (§1.3): call trees over its non-test
+/// callable blocks, then trees rooted at its test callables, plus the flat
+/// declaration and other-change lists, all in block order.
 ///
-/// Every callable block is expanded ([TreeNodeKind.block]) exactly once.
+/// Every callable block is expanded ([TreeNodeKind.block]) exactly once in
+/// the whole forest; code blocks reached from tests are `repeat` leaves.
 ChangeForest buildForest(ChangeGraph graph) {
   final ids = graph.blocks.keys.toList();
   final callables = [
@@ -15,6 +17,7 @@ ChangeForest buildForest(ChangeGraph graph) {
       if (graph.blocks[id]!.kind == BlockKind.callable) id,
   ];
   final index = {for (var i = 0; i < callables.length; i++) callables[i]: i};
+  final isTest = [for (final id in callables) graph.blocks[id]!.isTest];
 
   // Children per callable: edges to other callables, in call-site order.
   final children = [
@@ -24,42 +27,30 @@ ChangeForest buildForest(ChangeGraph graph) {
           if (e.to != id && index.containsKey(e.to)) e,
       ]..sort((a, b) => compareSites(a.sites.first, b.sites.first)),
   ];
-  final succ = [
-    for (final edges in children) [for (final e in edges) index[e.to]!],
+  // Code trees follow only edges between code blocks.
+  final codeChildren = [
+    for (var v = 0; v < callables.length; v++)
+      isTest[v]
+          ? const <CallEdge>[]
+          : [
+              for (final e in children[v])
+                if (!isTest[index[e.to]!]) e,
+            ],
   ];
-
-  final component = stronglyConnectedComponents(succ);
-  final hasIncoming = List<bool>.filled(callables.length, false);
-  for (var v = 0; v < succ.length; v++) {
-    for (final w in succ[v]) {
-      if (component[w] != component[v]) hasIncoming[component[w]] = true;
-    }
-  }
-  // Entry of each root component: its first member in block order.
-  final entryOf = <int, int>{};
-  for (var v = 0; v < callables.length; v++) {
-    if (!hasIncoming[component[v]]) entryOf.putIfAbsent(component[v], () => v);
-  }
-  final roots = entryOf.values.toList();
-  final reach = {for (final r in roots) r: _reachableCount(r, succ)};
-  int lineOf(ChangeBlock b) => (b.headSpan ?? b.baseSpan)?.start ?? 0;
-  roots.sort((x, y) {
-    final c = reach[y]!.compareTo(reach[x]!);
-    if (c != 0) return c;
-    final bx = graph.blocks[callables[x]]!, by = graph.blocks[callables[y]]!;
-    final p = bx.path.compareTo(by.path);
-    if (p != 0) return p;
-    final l = lineOf(bx).compareTo(lineOf(by));
-    return l != 0 ? l : x.compareTo(y);
-  });
 
   final expanded = List<bool>.filled(callables.length, false);
   final callTrees = [
-    for (final r in roots) _expand(r, callables, children, index, expanded),
+    for (final r in _roots(graph, callables, index, isTest, code: true))
+      _expand(r, callables, codeChildren, index, expanded),
+  ];
+  final tests = [
+    for (final r in _roots(graph, callables, index, isTest, code: false))
+      _expand(r, callables, children, index, expanded),
   ];
 
   return ChangeForest(
     callTrees: callTrees,
+    tests: tests,
     declarations: [
       for (final id in ids)
         if (graph.blocks[id]!.kind == BlockKind.container)
@@ -71,6 +62,57 @@ ChangeForest buildForest(ChangeGraph graph) {
           TreeNode(blockId: id),
     ],
   );
+}
+
+/// The roots of the code ([code]) or test callables, over the edges between
+/// members of that group: the entries of root SCCs, largest tree first, then
+/// by path and line.
+List<int> _roots(
+  ChangeGraph graph,
+  List<String> callables,
+  Map<String, int> index,
+  List<bool> isTest, {
+  required bool code,
+}) {
+  final members = [
+    for (var v = 0; v < callables.length; v++)
+      if (isTest[v] != code) v,
+  ];
+  final local = {for (var i = 0; i < members.length; i++) members[i]: i};
+  final succ = [
+    for (final v in members)
+      [
+        for (final e in graph.outgoing(callables[v]))
+          if (local[index[e.to]] case final w? when e.to != callables[v]) w,
+      ],
+  ];
+
+  final component = stronglyConnectedComponents(succ);
+  final hasIncoming = List<bool>.filled(members.length, false);
+  for (var v = 0; v < succ.length; v++) {
+    for (final w in succ[v]) {
+      if (component[w] != component[v]) hasIncoming[component[w]] = true;
+    }
+  }
+  // Entry of each root component: its first member in block order.
+  final entryOf = <int, int>{};
+  for (var v = 0; v < members.length; v++) {
+    if (!hasIncoming[component[v]]) entryOf.putIfAbsent(component[v], () => v);
+  }
+  final roots = entryOf.values.toList();
+  final reach = {for (final r in roots) r: _reachableCount(r, succ)};
+  int lineOf(ChangeBlock b) => (b.headSpan ?? b.baseSpan)?.start ?? 0;
+  roots.sort((x, y) {
+    final c = reach[y]!.compareTo(reach[x]!);
+    if (c != 0) return c;
+    final bx = graph.blocks[callables[members[x]]]!;
+    final by = graph.blocks[callables[members[y]]]!;
+    final p = bx.path.compareTo(by.path);
+    if (p != 0) return p;
+    final l = lineOf(bx).compareTo(lineOf(by));
+    return l != 0 ? l : x.compareTo(y);
+  });
+  return [for (final r in roots) members[r]];
 }
 
 /// Iterative depth-first expansion from [root]. Already expanded blocks

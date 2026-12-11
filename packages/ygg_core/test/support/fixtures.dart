@@ -110,6 +110,25 @@ void expectValid(ReviewAnalysis analysis) {
   }
 
   analysis.forest.roots.forEach(walk);
+
+  // Code trees hold only code; test trees show code only as repeat leaves.
+  void walkGroup(TreeNode node, {required bool tests}) {
+    final block = blocks[node.blockId]!;
+    expect(block.kind, BlockKind.callable);
+    if (!tests || node.kind == TreeNodeKind.block) {
+      expect(block.isTest, tests, reason: node.blockId);
+    }
+    for (final c in node.children) {
+      walkGroup(c, tests: tests);
+    }
+  }
+
+  for (final t in analysis.forest.callTrees) {
+    walkGroup(t, tests: false);
+  }
+  for (final t in analysis.forest.tests) {
+    walkGroup(t, tests: true);
+  }
   expect(seen.toSet(), blocks.keys.toSet());
   expect(seen, hasLength(blocks.length));
 
@@ -120,6 +139,7 @@ void expectValid(ReviewAnalysis analysis) {
     expect(blocks[e.from]!.kind, BlockKind.callable);
     expect(blocks[e.to]!.kind, BlockKind.callable);
     expect(pairs.add((e.from, e.to)), isTrue);
+    if (!blocks[e.from]!.isTest) expect(blocks[e.to]!.isTest, isFalse);
     expect(e.sites, isNotEmpty);
   }
 
