@@ -41,7 +41,7 @@ final class FileRow {
 /// interleaved) when the head text agrees with the hunks, otherwise just the
 /// hunk rows.
 final class FileRows {
-  FileRows._(this.rows, {required this.isComplete});
+  FileRows._(this.rows);
 
   /// Builds the rows of [change] from its hunks and [headText], with owners
   /// from [ownerOf].
@@ -52,15 +52,12 @@ final class FileRows {
   ) {
     if (headText != null) {
       final rows = _build(change, splitLines(headText), ownerOf);
-      if (rows != null) return FileRows._(rows, isComplete: true);
+      if (rows != null) return FileRows._(rows);
     }
-    return FileRows._(_build(change, null, ownerOf)!, isComplete: false);
+    return FileRows._(_build(change, null, ownerOf)!);
   }
 
   final List<FileRow> rows;
-
-  /// Whether [rows] cover the whole head text.
-  final bool isComplete;
 
   /// The rows, or null when [head] is given and disagrees with the hunks.
   static List<FileRow>? _build(
@@ -103,7 +100,7 @@ final class FileRows {
         final hl = line.headLine;
         if (head != null &&
             hl != null &&
-            (hl > head.length || head[hl - 1] != line.text)) {
+            (hl < 1 || hl > head.length || head[hl - 1] != line.text)) {
           return null;
         }
         final kind = switch (line.kind) {
@@ -120,10 +117,13 @@ final class FileRows {
               headLine: hl,
               inHunk: true,
             ),
-            owner: switch (line.kind) {
-              DiffLineKind.context => null,
-              DiffLineKind.added => ownerOf(DiffSide.head, hl!),
-              DiffLineKind.removed => ownerOf(DiffSide.base, line.baseLine!),
+            owner: switch ((line.kind, hl, line.baseLine)) {
+              (DiffLineKind.added, final int n, _) => ownerOf(DiffSide.head, n),
+              (DiffLineKind.removed, _, final int n) => ownerOf(
+                DiffSide.base,
+                n,
+              ),
+              _ => null,
             },
             headBefore: hl == null ? cursor - 1 : hl - 1,
             segment: segment,

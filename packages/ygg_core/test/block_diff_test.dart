@@ -11,21 +11,21 @@ List<String> show(BlockDiff diff) => [
     r.kind == DiffRowKind.gap
         ? '… ${r.hiddenLines}'
         : '${switch (r.kind) {
-            DiffRowKind.added => '+',
-            DiffRowKind.removed => '-',
-            _ => ' ',
-          }}${r.baseLine ?? '-'}/${r.headLine ?? '-'} ${r.text.trim()}'
+                DiffRowKind.added => '+',
+                DiffRowKind.removed => '-',
+                _ => ' ',
+              }}${r.baseLine ?? '-'}/${r.headLine ?? '-'} ${r.text.trim()}'
               '${r.inHunk ? ' H' : ''}',
 ];
 
-String lines(int from, int to, [String prefix = 'x']) => [
-  for (var i = from; i <= to; i++) '$prefix$i\n',
-].join();
+String lines(int from, int to, [String prefix = 'x']) =>
+    [for (var i = from; i <= to; i++) '$prefix$i\n'].join();
 
 void main() {
   test('callable: whole function, removals interleaved, inHunk flags', () {
-    final base = 'fn f\n  a()\n  b()\n${lines(1, 6, '  s')}end\nfn g\nend\n';
-    final head = 'fn f\n  a()\n  B()\n${lines(1, 5, '  s')}  t()\nend\nfn g\nend\n';
+    final base = 'fn f\n  a()\n  b()\n${lines(1, 8, '  s')}end\nfn g\nend\n';
+    final head =
+        'fn f\n  a()\n  B()\n${lines(1, 7, '  s')}  t()\nend\nfn g\nend\n';
     final a = analyze({'f.toy': (base, head)});
     expect(show(a.diffs['f.toy#f']!), [
       ' 1/1 fn f H',
@@ -38,20 +38,22 @@ void main() {
       ' 7/7 s4',
       ' 8/8 s5 H',
       ' 9/9 s6 H',
-      '-10/- s6 H',
-      '+-/10 t() H',
-      ' 11/11 end H',
+      ' 10/10 s7 H',
+      '-11/- s8 H',
+      '+-/11 t() H',
+      ' 12/12 end H',
     ]);
   });
 
   test('removed callable: its base lines', () {
     final a = analyze({
-      'f.toy': (
-        'fn keep\n  k()\nend\nfn gone\n  g()\nend\n',
-        'fn keep\n  k2()\nend\n',
-      ),
+      'f.toy': ('fn keep\nend\nfn gone\n  g()\nend\n', 'fn keep\nend\n'),
     });
-    expect(show(a.diffs['f.toy#gone']!), ['-4/- fn gone H', '-5/- g() H', '-6/- end H']);
+    expect(show(a.diffs['f.toy#gone']!), [
+      '-3/- fn gone H',
+      '-4/- g() H',
+      '-5/- end H',
+    ]);
   });
 
   test('file scope: owned changes with context and gaps', () {
@@ -64,18 +66,18 @@ void main() {
       ' 2/2 x1 H',
       ' 3/3 x2 H',
       ' 4/4 x3 H',
-      '… 10',
-      ' 15/15 end H',
-      '-16/- import z H',
-      '+-/16 import y H',
+      '… 11',
+      ' 16/16 end H',
+      '-17/- import z H',
+      '+-/17 import y H',
     ]);
     // The function's change is a separate block and not shown here; the
     // context rows within three rows of the owned change are.
     expect(show(a.diffs['f.toy#f']!), [
-      ' 13/13 fn f H',
-      '-14/- q() H',
-      '+-/14 r() H',
-      ' 15/15 end H',
+      ' 14/14 fn f H',
+      '-15/- q() H',
+      '+-/15 r() H',
+      ' 16/16 end H',
     ]);
   });
 
@@ -135,7 +137,11 @@ void main() {
       '+-/13 B() H',
       ' 14/14 end H',
     ];
-    for (final headText in [null, 'something else\n', head.replaceFirst('A()', 'Z()')]) {
+    for (final headText in [
+      null,
+      'something else\n',
+      head.replaceFirst('A()', 'Z()'),
+    ]) {
       final analysis = buildAnalysis(
         info: info,
         files: [

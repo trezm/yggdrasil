@@ -37,7 +37,7 @@ final class AnalyzedFile {
 
 /// Whether [file] is shown as a single [BlockKind.file] block: binary, no
 /// hunks, no symbols on either side, or no text on either side.
-bool isWholeFile(AnalyzedFile file) =>
+bool analyzedAsWholeFile(AnalyzedFile file) =>
     file.change.isBinary ||
     file.change.hunks.isEmpty ||
     (file.baseSymbols == null && file.headSymbols == null) ||
@@ -59,7 +59,7 @@ ReviewAnalysis buildAnalysis({
   for (final file in files) {
     final language = file.headSymbols?.language ?? file.baseSymbols?.language;
     FileAttribution? attribution;
-    if (!isWholeFile(file)) {
+    if (!analyzedAsWholeFile(file)) {
       try {
         attribution = attributeFile(
           file.change,
@@ -99,9 +99,20 @@ ReviewAnalysis buildAnalysis({
   final diffs = <String, BlockDiff>{};
   for (var i = 0; i < files.length; i++) {
     final a = attributions[i];
-    final rows = FileRows.build(a.change, files[i].headText, a.ownerOf);
-    for (final block in a.blocks) {
-      diffs[block.id] = buildBlockDiff(block, rows);
+    try {
+      final rows = FileRows.build(a.change, files[i].headText, a.ownerOf);
+      for (final block in a.blocks) {
+        diffs[block.id] = buildBlockDiff(block, rows);
+      }
+    } on Object catch (e) {
+      allWarnings.add('${a.change.path}: diff could not be built ($e)');
+      for (final block in a.blocks) {
+        diffs[block.id] = BlockDiff(
+          blockId: block.id,
+          rows: const [],
+          fingerprint: fingerprintRows(const []),
+        );
+      }
     }
   }
 
@@ -133,7 +144,9 @@ Future<ReviewAnalysis> analyzeChangeSet({
   void Function(AnalysisProgress progress)? onProgress,
   int concurrency = 6,
 }) async {
-  RangeError.checkValueInInterval(concurrency, 1, 1 << 20, 'concurrency');
+  if (concurrency < 1) {
+    throw ArgumentError.value(concurrency, 'concurrency', 'must be positive');
+  }
   void report(AnalysisStage stage, [int completed = 0, int total = 0]) =>
       onProgress?.call(
         AnalysisProgress(stage, completed: completed, total: total),

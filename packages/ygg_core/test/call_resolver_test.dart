@@ -62,7 +62,10 @@ void main() {
       }
     });
     test('self-like receiver: method of another type → weak', () {
-      expect(grade(call('f', 'self'), fn('src/a.rs', 'f', ['Base'])), CallGrade.weak);
+      expect(
+        grade(call('f', 'self'), fn('src/a.rs', 'f', ['Base'])),
+        CallGrade.weak,
+      );
     });
     test('self-like receiver: free function → rejected', () {
       expect(grade(call('f', 'this'), fn('src/a.rs', 'f')), CallGrade.rejected);
@@ -113,7 +116,10 @@ void main() {
       );
     });
     test('any other receiver: free function → rejected', () {
-      expect(grade(call('get', 'cache'), fn('src/a.rs', 'get')), CallGrade.rejected);
+      expect(
+        grade(call('get', 'cache'), fn('src/a.rs', 'get')),
+        CallGrade.rejected,
+      );
     });
   });
 
@@ -134,15 +140,24 @@ void main() {
   });
 
   group('selection', () {
-    CallResolution resolve(List<ChangeBlock> blocks, CallRef c, [ChangeBlock? from]) =>
-        NameCallResolver([...blocks, from ?? caller]).resolve(from ?? caller, c);
+    CallResolution resolve(
+      List<ChangeBlock> blocks,
+      CallRef c, [
+      ChangeBlock? from,
+    ]) => NameCallResolver([
+      ...blocks,
+      from ?? caller,
+    ]).resolve(from ?? caller, c);
 
     test('the best grade wins and rejected candidates are dropped', () {
       final strong = fn('src/a.rs', 'f');
       final r = resolve([fn('src/b.rs', 'f'), strong], call('f'));
       expect(r.targets, [strong.id]);
       expect(r.confidence, EdgeConfidence.resolved);
-      expect(resolve([fn('src/a.rs', 'f')], call('f', 'self')).targets, isEmpty);
+      expect(
+        resolve([fn('src/a.rs', 'f')], call('f', 'self')).targets,
+        isEmpty,
+      );
     });
 
     test('the caller is never its own candidate', () {
@@ -161,7 +176,9 @@ void main() {
     });
 
     test('a single weak target is ambiguous', () {
-      final r = resolve([fn('src/a.rs', 'f', ['Other'])], call('f', 'value'));
+      final r = resolve([
+        fn('src/a.rs', 'f', ['Other']),
+      ], call('f', 'value'));
       expect(r.targets, hasLength(1));
       expect(r.confidence, EdgeConfidence.ambiguous);
     });
@@ -173,9 +190,10 @@ void main() {
       expect(resolve([sameDir, elsewhere], call('get', 'v')).targets, [
         sameDir.id,
       ]);
-      expect(resolve([sameDir, elsewhere, sameFile], call('get', 'v')).targets, [
-        sameFile.id,
-      ]);
+      expect(
+        resolve([sameDir, elsewhere, sameFile], call('get', 'v')).targets,
+        [sameFile.id],
+      );
     });
 
     test('more than three weak candidates leave the call unresolved', () {
@@ -262,10 +280,15 @@ end
 '''),
         ),
       });
-      expect(a.graph.edges.map((e) => '${e.from} -> ${e.to} ${e.sites.map((s) => s.side.name)}'), [
-        'f.toy#main -> f.toy#keep (head)',
-        'f.toy#main -> f.toy#helper (base)',
-      ]);
+      expect(
+        a.graph.edges.map(
+          (e) => '${e.from} -> ${e.to} ${e.sites.map((s) => s.side.name)}',
+        ),
+        [
+          'f.toy#main -> f.toy#keep (head)',
+          'f.toy#main -> f.toy#helper (base)',
+        ],
+      );
     });
 
     test('unchanged callers and non-callable owners make no edges', () {
@@ -295,12 +318,22 @@ end
 
     test('a pair with mixed confidences is resolved', () {
       final edges = resolveCalls(
-        blocks: [caller, fn('src/a.rs', 'f', ['Other']), fn('x/y.rs', 'f')],
+        blocks: [
+          caller,
+          fn('src/a.rs', 'f', ['Other']),
+          fn('x/y.rs', 'f'),
+        ],
         files: [
           FileCalls(
             ownerOf: (_, _) => caller.id,
             headCalls: [
-              const CallRef(name: 'f', receiver: 'v', line: 3, column: 0, endColumn: 1),
+              const CallRef(
+                name: 'f',
+                receiver: 'v',
+                line: 3,
+                column: 0,
+                endColumn: 1,
+              ),
               const CallRef(name: 'f', line: 2, column: 4, endColumn: 5),
             ],
           ),

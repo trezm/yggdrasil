@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:test/test.dart';
 import 'package:ygg_core/ygg_core.dart';
 
@@ -85,7 +87,10 @@ end
     });
     expect(summary(a), ['dir/f.toy# fileScope modified +1 -1']);
     final b = a.graph.blocks['dir/f.toy#']!;
-    expect((b.name, b.qualifiedName, b.symbolKind), ('f.toy', 'dir/f.toy', null));
+    expect(
+      (b.name, b.qualifiedName, b.symbolKind),
+      ('f.toy', 'dir/f.toy', null),
+    );
     expect((b.headSpan, b.baseSpan), (null, null));
   });
 
@@ -182,12 +187,13 @@ fn dup
   b()
 end
 ''';
-    final second = analyze({
-      'f.toy': (base, base.replaceFirst('b()', 'c()')),
-    });
+    final second = analyze({'f.toy': (base, base.replaceFirst('b()', 'c()'))});
     expect(summary(second), ['f.toy#dup~1 callable modified +1 -1']);
     final both = analyze({
-      'f.toy': (base, base.replaceFirst('a()', 'x()').replaceFirst('b()', 'y()')),
+      'f.toy': (
+        base,
+        base.replaceFirst('a()', 'x()').replaceFirst('b()', 'y()'),
+      ),
     });
     expect(blocksOf(both).map((b) => b.id), ['f.toy#dup', 'f.toy#dup~1']);
   });
@@ -303,11 +309,10 @@ end
     final a = analyze({'docs/README.md': ('a\n', 'b\nc\n')});
     expect(summary(a), ['docs/README.md file modified +2 -1']);
     final b = a.graph.blocks['docs/README.md']!;
-    expect((b.name, b.qualifiedName, b.language), (
-      'README.md',
-      'docs/README.md',
-      null,
-    ));
+    expect(
+      (b.name, b.qualifiedName, b.language),
+      ('README.md', 'docs/README.md', null),
+    );
 
     final analysis = buildAnalysis(
       info: info,
@@ -327,9 +332,7 @@ end
             deletions: 2,
           ),
         ),
-        AnalyzedFile(
-          change: changeOf('x.toy', 'fn a\nend\n', 'fn b\nend\n'),
-        ),
+        AnalyzedFile(change: changeOf('x.toy', 'fn a\nend\n', 'fn b\nend\n')),
       ],
     );
     expectValid(analysis);
@@ -374,6 +377,21 @@ end
     ]);
   });
 
+  test('random programs keep the coverage invariant', () {
+    final random = Random(42);
+    for (var round = 0; round < 300; round++) {
+      final base = randomProgram(random);
+      final head = mutate(base, random);
+      final second = randomProgram(random);
+      analyze({
+        'a.toy': (base, head),
+        'b.toy': (second, mutate(second, random)),
+        'c.toy': (null, second),
+        'd.toy': (base, null),
+      });
+    }
+  });
+
   test('ownerOf maps lines of both sides to blocks', () {
     const base = 'fn f\n  a()\nend\nfn g\n  b()\nend\n';
     const head = 'fn f\n  a2()\nend\nfn g\n  b()\nend\n';
@@ -387,4 +405,46 @@ end
     expect(attribution.ownerOf(DiffSide.head, 5), isNull);
     expect(attribution.ownerOf(DiffSide.head, 99), isNull);
   });
+}
+
+String randomProgram(Random random) {
+  const atoms = [
+    'fn f',
+    'fn g',
+    'fn h',
+    'class C',
+    'class D',
+    'impl C @T',
+    'mod m',
+    'end',
+    'end',
+    'end',
+    '  a()',
+    '  self.g()',
+    '  C::h()',
+    '  const K',
+    '# doc',
+    'import x',
+    '',
+  ];
+  return [
+    for (var i = random.nextInt(40); i > 0; i--)
+      atoms[random.nextInt(atoms.length)],
+  ].map((l) => '$l\n').join();
+}
+
+String mutate(String text, Random random) {
+  final lines = [...splitLines(text)];
+  for (var i = random.nextInt(6); i > 0; i--) {
+    final at = lines.isEmpty ? 0 : random.nextInt(lines.length);
+    switch (random.nextInt(3)) {
+      case 0 when lines.isNotEmpty:
+        lines.removeAt(at);
+      case 1:
+        lines.insert(at, randomProgram(random).split('\n').first);
+      default:
+        if (lines.isNotEmpty) lines[at] = '${lines[at]} x';
+    }
+  }
+  return lines.map((l) => '$l\n').join();
 }

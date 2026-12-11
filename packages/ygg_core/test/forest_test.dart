@@ -3,17 +3,21 @@ import 'dart:math';
 import 'package:test/test.dart';
 import 'package:ygg_core/ygg_core.dart';
 
-ChangeBlock block(String id, {BlockKind kind = BlockKind.callable, int line = 1, String path = 'f'}) =>
-    ChangeBlock(
-      id: id,
-      kind: kind,
-      changeType: ChangeType.modified,
-      path: path,
-      name: id,
-      qualifiedName: id,
-      headSpan: LineSpan(line, line),
-      additions: 1,
-    );
+ChangeBlock block(
+  String id, {
+  BlockKind kind = BlockKind.callable,
+  int line = 1,
+  String path = 'f',
+}) => ChangeBlock(
+  id: id,
+  kind: kind,
+  changeType: ChangeType.modified,
+  path: path,
+  name: id,
+  qualifiedName: id,
+  headSpan: LineSpan(line, line),
+  additions: 1,
+);
 
 CallEdge edge(String from, String to, [int line = 1]) => CallEdge(
   from: from,
@@ -144,15 +148,18 @@ void main() {
         }
       }
 
-      f.callTrees.forEach((t) => walk(t, {}));
+      for (final t in f.callTrees) {
+        walk(t, {});
+      }
       expect(expanded.toSet(), ids.toSet(), reason: 'round $round');
       expect(expanded, hasLength(n), reason: 'round $round');
       // No root is called from outside its own strongly connected component.
       final component = stronglyConnectedComponents([
-        for (var i = 0; i < n; i++) [
-          for (final (a, b) in pairs)
-            if (a == i) b,
-        ],
+        for (var i = 0; i < n; i++)
+          [
+            for (final (a, b) in pairs)
+              if (a == i) b,
+          ],
       ]);
       for (final root in f.callTrees) {
         final r = ids.indexOf(root.blockId);
@@ -172,7 +179,11 @@ void main() {
     ]);
     expect(f.callTrees, hasLength(1));
     var depth = 0;
-    for (var node = f.callTrees.single; node.children.isNotEmpty; node = node.children.single) {
+    for (
+      var node = f.callTrees.single;
+      node.children.isNotEmpty;
+      node = node.children.single
+    ) {
       depth++;
     }
     expect(depth, n);

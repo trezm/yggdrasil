@@ -123,15 +123,21 @@ void expectValid(ReviewAnalysis analysis) {
     expect(e.sites, isNotEmpty);
   }
 
-  // Every block has a diff showing exactly its changed lines.
+  // Every block has a diff showing its changed lines. A callable shows its
+  // whole head span, which can include added lines owned by an enclosing
+  // callable (a definition that moved into another one); otherwise the shown
+  // changes are exactly the block's own.
   expect(analysis.diffs.keys.toSet(), blocks.keys.toSet());
   for (final b in blocks.values) {
     final rows = analysis.diffs[b.id]!.rows;
     // A file without hunks has nothing to show; its counts are the host's.
     if (b.kind == BlockKind.file && rows.isEmpty) continue;
+    final added = rows.where((r) => r.kind == DiffRowKind.added).length;
     expect(
-      rows.where((r) => r.kind == DiffRowKind.added).length,
-      b.additions,
+      added,
+      b.kind == BlockKind.callable
+          ? greaterThanOrEqualTo(b.additions)
+          : b.additions,
       reason: '${b.id} added rows',
     );
     expect(

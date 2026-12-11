@@ -77,7 +77,10 @@ void main() {
 
   test('delete, with limited context', () {
     final base = text([for (var i = 1; i <= 10; i++) '$i']);
-    final head = text([for (var i = 1; i <= 10; i++) if (i != 6) '$i']);
+    final head = text([
+      for (var i = 1; i <= 10; i++)
+        if (i != 6) '$i',
+    ]);
     expect(
       render(diffLines(base, head, context: 1)),
       '@@ -5,3 +5,2 @@\n 5\n-6\n 7',
@@ -141,7 +144,11 @@ void main() {
           .expand((h) => h.lines)
           .where((l) => l.kind != DiffLineKind.context)
           .length;
-      expect(edits, a.length + b.length - 2 * lcs(a, b), reason: 'round $round');
+      expect(
+        edits,
+        a.length + b.length - 2 * lcs(a, b),
+        reason: 'round $round',
+      );
     }
   });
 
