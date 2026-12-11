@@ -273,13 +273,18 @@ ImportMatch _go(String source, String filePath, String? filePackage) {
   return ImportMatch.exact;
 }
 
+/// Whether the Rust path [source] is in the standard library (`std`,
+/// `core`, `alloc`, also written `::std`).
+bool isRustStandardLibrary(String source) {
+  final first = source.split('::').where((p) => p.isNotEmpty).firstOrNull;
+  return first != null && _rustStandardCrates.contains(first);
+}
+
 /// The segments of a Rust path after the leading path keywords; null for
 /// the standard library.
 List<String>? _rustSegmentsOrNull(String source) {
+  if (isRustStandardLibrary(source)) return null;
   final parts = source.split('::').where((p) => p.isNotEmpty).toList();
-  if (parts.isNotEmpty && _rustStandardCrates.contains(parts.first)) {
-    return null;
-  }
   var i = 0;
   while (i < parts.length && _rustPathKeywords.contains(parts[i])) {
     i++;

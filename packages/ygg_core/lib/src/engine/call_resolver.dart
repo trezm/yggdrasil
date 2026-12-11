@@ -520,12 +520,25 @@ final class _Grading {
     if (definers.isNotEmpty && !definers.any((f) => f.path == targetPath)) {
       return _rejected;
     }
+    if (language == 'rust' && call.isMacro) return _gradeRustMacro(module);
     // A near match is a guess: never better than weak.
     return switch (_match(module)) {
       ImportMatch.exact => CallGrade.strong,
       ImportMatch.near => CallGrade.weak,
       ImportMatch.none => _rejected,
     };
+  }
+
+  /// [_gradeModule] for a Rust macro invocation: `#[macro_export]` puts a
+  /// macro at the crate root whatever file defines it, so `crate` is an
+  /// exact match anywhere; macros are often re-exported from a companion
+  /// crate, so any other non-standard source is at least near.
+  CallGrade _gradeRustMacro(String module) {
+    if (module == 'crate') return CallGrade.strong;
+    if (isRustStandardLibrary(module)) return _rejected;
+    return _match(module) == ImportMatch.exact
+        ? CallGrade.strong
+        : CallGrade.weak;
   }
 
   ImportMatch _match(String module) {

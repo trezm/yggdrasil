@@ -1329,6 +1329,73 @@ void main() {
     });
   });
 
+  group('Rust macros through imports', () {
+    List<String> edgesOf(
+      String from,
+      ImportRef import,
+      ChangeBlock target, {
+      bool macro = true,
+    }) => edgesFrom(
+      fn(from, 'main'),
+      [target],
+      {
+        from: FileSymbols(
+          language: 'rust',
+          defs: [def('main', end: 3)],
+          calls: [callAt(import.name, isMacro: macro, line: 2)],
+          imports: [import],
+        ),
+      },
+    );
+    ChangeBlock macro(String path, String name) =>
+        fn(path, name, kind: SymbolKind.macro);
+
+    test('use crate::pinbox reaches an exported macro in any file', () {
+      expect(
+        edgesOf(
+          'src/app.rs',
+          imp('pinbox', 'crate', original: 'pinbox'),
+          macro('src/parser/middleware_traits.rs', 'pinbox'),
+        ),
+        ['src/parser/middleware_traits.rs#pinbox resolved'],
+      );
+    });
+
+    test('use thruster::m reaches a companion crate\'s macro, weakly', () {
+      expect(
+        edgesOf(
+          'examples/x.rs',
+          imp('m', 'thruster', original: 'm'),
+          macro('thruster-proc/src/lib.rs', 'm'),
+        ),
+        ['thruster-proc/src/lib.rs#m ambiguous'],
+      );
+    });
+
+    test('the standard library still never matches', () {
+      expect(
+        edgesOf(
+          'src/app.rs',
+          imp('println', 'std', original: 'println'),
+          macro('src/log.rs', 'println'),
+        ),
+        isEmpty,
+      );
+    });
+
+    test('nothing changes for functions', () {
+      expect(
+        edgesOf(
+          'examples/x.rs',
+          imp('f', 'thruster', original: 'f'),
+          fn('thruster-proc/src/lib.rs', 'f'),
+          macro: false,
+        ),
+        isEmpty,
+      );
+    });
+  });
+
   test('base-side calls use the base side\'s imports', () {
     final caller = const ChangeBlock(
       id: 'src/a.ts#main',
