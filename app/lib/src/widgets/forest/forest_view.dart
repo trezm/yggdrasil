@@ -1,6 +1,5 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:ygg_core/model.dart';
 
 import '../../theme/review_colors.dart';
 import 'forest_controller.dart';
@@ -94,7 +93,9 @@ class _ForestViewState extends State<ForestView> {
   void _select(ForestRow row) {
     _c.cursorKey = row.key;
     widget.onSelect(row.blockId!);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _c.scrollToKey(row.key));
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _c.scrollToKey(row.key),
+    );
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
@@ -114,7 +115,8 @@ class _ForestViewState extends State<ForestView> {
       return null;
     }
 
-    if (key == LogicalKeyboardKey.arrowDown || key == LogicalKeyboardKey.arrowUp) {
+    if (key == LogicalKeyboardKey.arrowDown ||
+        key == LogicalKeyboardKey.arrowUp) {
       final step = key == LogicalKeyboardKey.arrowDown ? 1 : -1;
       final target = move(at < 0 && step < 0 ? rows.length : at, step);
       if (target != null) _select(rows[target]);
@@ -161,9 +163,7 @@ class _ForestViewState extends State<ForestView> {
           _ForestHeader(
             filter: _filter,
             onFilterChanged: (v) => _c.filter = v,
-            viewed: widget.viewed
-                .where(_c.graph.blocks.containsKey)
-                .length,
+            viewed: widget.viewed.where(_c.graph.blocks.containsKey).length,
             total: _c.graph.blocks.length,
           ),
           const Divider(),

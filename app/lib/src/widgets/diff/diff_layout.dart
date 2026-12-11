@@ -154,7 +154,10 @@ List<ReviewThread> groupThreads(List<ReviewComment> comments) {
   roots.sort(_byTime);
   return [
     for (final r in roots)
-      ReviewThread(r, (replies[r.id] ?? const <ReviewComment>[]).toList()..sort(_byTime)),
+      ReviewThread(
+        r,
+        (replies[r.id] ?? const <ReviewComment>[]).toList()..sort(_byTime),
+      ),
   ];
 }
 

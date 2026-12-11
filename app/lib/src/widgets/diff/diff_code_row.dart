@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ygg_core/model.dart';
 
@@ -62,6 +63,7 @@ class DiffCodeRow extends StatelessWidget {
     required this.hoveredRow,
     required this.selected,
     this.actions,
+    this.notCommentableReason,
   });
 
   final DiffRow row;
@@ -83,12 +85,25 @@ class DiffCodeRow extends StatelessWidget {
   /// Null when the row cannot be commented on.
   final RowCommentActions? actions;
 
+  /// Shown as the gutter's tooltip when [actions] is null.
+  final String? notCommentableReason;
+
   @override
   Widget build(BuildContext context) {
     final colors = ReviewColors.of(context);
     final (rowColor, gutterColor, marker, markerColor) = switch (row.kind) {
-      DiffRowKind.added => (colors.addedRow, colors.addedGutter, '+', colors.addedAccent),
-      DiffRowKind.removed => (colors.removedRow, colors.removedGutter, '−', colors.removedAccent),
+      DiffRowKind.added => (
+        colors.addedRow,
+        colors.addedGutter,
+        '+',
+        colors.addedAccent,
+      ),
+      DiffRowKind.removed => (
+        colors.removedRow,
+        colors.removedGutter,
+        '−',
+        colors.removedAccent,
+      ),
       _ => (null, null, '', colors.gutterText),
     };
     final numberStyle = codeTextStyle(color: colors.gutterText, fontSize: 11.5);
@@ -113,13 +128,20 @@ class DiffCodeRow extends StatelessWidget {
           number(row.kind == DiffRowKind.removed ? null : row.headLine),
           SizedBox(
             width: GutterMetrics.buttonWidth,
-            child: actions == null ? null : _AddCommentButton(actions: actions!, hoveredRow: hoveredRow, index: index, line: row.line!),
+            child: actions == null
+                ? null
+                : _AddCommentButton(
+                    actions: actions!,
+                    hoveredRow: hoveredRow,
+                    index: index,
+                    line: row.line!,
+                  ),
           ),
         ],
       ),
     );
-    if (actions == null) {
-      gutter = Tooltip(message: kNotCommentableMessage, child: gutter);
+    if (actions == null && notCommentableReason != null) {
+      gutter = Tooltip(message: notCommentableReason, child: gutter);
     }
     return MouseRegion(
       onEnter: (_) => hoveredRow.value = index,
@@ -154,13 +176,17 @@ class DiffCodeRow extends StatelessWidget {
                         child: Text(
                           marker,
                           textAlign: TextAlign.center,
-                          style: codeTextStyle(color: markerColor).copyWith(fontWeight: FontWeight.w700),
+                          style: codeTextStyle(
+                            color: markerColor,
+                          ).copyWith(fontWeight: FontWeight.w700),
                         ),
                       ),
                     ],
                   ),
                 ),
-                Expanded(child: _ScrolledCode(code: code, horizontal: horizontal)),
+                Expanded(
+                  child: _ScrolledCode(code: code, horizontal: horizontal),
+                ),
               ],
             ),
           ),
@@ -224,7 +250,8 @@ class _AddCommentButton extends StatelessWidget {
       onPanEnd: (_) => actions.onDragEnd(),
       onPanCancel: actions.onDragEnd,
       child: Tooltip(
-        message: 'Add a comment on line $line (drag or Shift+click to select lines)',
+        message:
+            'Add a comment on line $line (drag or Shift+click to select lines)',
         child: _RevealOnHoverOrFocus(
           hoveredRow: hoveredRow,
           index: index,
@@ -237,7 +264,12 @@ class _AddCommentButton extends StatelessWidget {
               child: SizedBox(
                 width: 18,
                 height: 18,
-                child: Icon(Icons.add, size: 14, color: scheme.onPrimary, semanticLabel: 'Add a comment on line $line'),
+                child: Icon(
+                  Icons.add,
+                  size: 14,
+                  color: scheme.onPrimary,
+                  semanticLabel: 'Add a comment on line $line',
+                ),
               ),
             ),
           ),

@@ -20,8 +20,8 @@ String blockKindNoun(ChangeBlock block) => switch (block.kind) {
     SymbolKind.variable => 'variable',
     SymbolKind.field => 'field',
     SymbolKind.typeAlias => 'type alias',
-    SymbolKind.other || null =>
-      block.kind == BlockKind.callable ? 'function' : 'declaration',
+    SymbolKind.other ||
+    null => block.kind == BlockKind.callable ? 'function' : 'declaration',
   },
 };
 
@@ -62,7 +62,8 @@ class BlockKindIcon extends StatelessWidget {
       BlockKind.fileScope => Icons.segment,
       BlockKind.file => Icons.insert_drive_file_outlined,
     };
-    final label = '${changeTypeLabel(block.changeType)} ${blockKindNoun(block)}';
+    final label =
+        '${changeTypeLabel(block.changeType)} ${blockKindNoun(block)}';
     return Tooltip(
       message: label,
       child: Icon(
@@ -129,7 +130,9 @@ String scopePrefix(ChangeBlock block) {
   if (block.kind == BlockKind.fileScope || block.kind == BlockKind.file) {
     return '';
   }
-  return q.endsWith(block.name) ? q.substring(0, q.length - block.name.length) : '';
+  return q.endsWith(block.name)
+      ? q.substring(0, q.length - block.name.length)
+      : '';
 }
 
 /// Builds the qualified name as spans: the scope de-emphasised, the name in

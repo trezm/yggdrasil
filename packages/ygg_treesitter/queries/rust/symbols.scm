@@ -27,17 +27,18 @@
 (type_item name: (type_identifier) @definition.name) @definition.type_alias
 (field_declaration name: (field_identifier) @definition.name) @definition.field
 
-; Calls: `f()`, `a::b::f()`, `x.f()`, each optionally with a turbofish.
+; Calls: `f()`, `a::b::f()`, `x.f()`, each optionally with a turbofish. A
+; receiver reached through `::` names a module or type (`@call.receiver.path`).
 (call_expression function: (identifier) @call.name)
 (call_expression
-  function: (scoped_identifier path: (_) @call.receiver name: (identifier) @call.name))
+  function: (scoped_identifier path: (_) @call.receiver.path name: (identifier) @call.name))
 (call_expression
   function: (field_expression value: (_) @call.receiver field: (field_identifier) @call.name))
 (call_expression
   function: (generic_function function: (identifier) @call.name))
 (call_expression
   function: (generic_function
-    function: (scoped_identifier path: (_) @call.receiver name: (identifier) @call.name)))
+    function: (scoped_identifier path: (_) @call.receiver.path name: (identifier) @call.name)))
 (call_expression
   function: (generic_function
     function: (field_expression value: (_) @call.receiver field: (field_identifier) @call.name)))
@@ -45,4 +46,4 @@
 ; Macro invocations are calls named after the macro.
 (macro_invocation macro: (identifier) @call.name)
 (macro_invocation
-  macro: (scoped_identifier path: (_) @call.receiver name: (identifier) @call.name))
+  macro: (scoped_identifier path: (_) @call.receiver.path name: (identifier) @call.name))

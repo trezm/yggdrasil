@@ -1,0 +1,147 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:ygg_core/model.dart';
+
+import '../../theme/code_font.dart';
+import '../../theme/review_colors.dart';
+import '../common/block_labels.dart';
+
+/// A quiet separator for a gap row: "⋯ 120 lines".
+class DiffGapRow extends StatelessWidget {
+  const DiffGapRow({super.key, required this.hiddenLines});
+
+  final int hiddenLines;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = ReviewColors.of(context);
+    final label = hiddenLines > 0
+        ? '⋯  $hiddenLines line${hiddenLines == 1 ? '' : 's'}'
+        : '⋯';
+    return SelectionContainer.disabled(
+      child: Container(
+        height: kCodeRowHeight + 4,
+        color: colors.gapRow,
+        padding: const EdgeInsets.only(left: 16),
+        alignment: Alignment.centerLeft,
+        child: Text(
+          label,
+          style: TextStyle(fontSize: 11.5, color: colors.gapText),
+        ),
+      ),
+    );
+  }
+}
+
+/// A collapsed run of unchanged lines; activating it expands the run.
+class DiffCollapsedRow extends StatelessWidget {
+  const DiffCollapsedRow({
+    super.key,
+    required this.count,
+    required this.onExpand,
+  });
+
+  final int count;
+  final VoidCallback onExpand;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = ReviewColors.of(context);
+    final label = '⋯  $count unchanged lines';
+    return SelectionContainer.disabled(
+      child: Material(
+        color: colors.gapRow,
+        child: InkWell(
+          onTap: onExpand,
+          child: Tooltip(
+            message: 'Show $count unchanged lines',
+            child: SizedBox(
+              height: kCodeRowHeight + 4,
+              child: Row(
+                children: [
+                  const SizedBox(width: 12),
+                  Icon(Icons.unfold_more, size: 15, color: colors.gapText),
+                  const SizedBox(width: 6),
+                  Text(
+                    label,
+                    style: TextStyle(fontSize: 11.5, color: colors.gapText),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Shown instead of rows for blocks without a textual diff.
+class EmptyDiffPlaceholder extends StatelessWidget {
+  const EmptyDiffPlaceholder({super.key, required this.block});
+
+  final ChangeBlock block;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final previous = block.previousPath;
+    final message = previous != null && previous != block.path
+        ? 'Renamed from $previous without content changes.'
+        : block.kind == BlockKind.file
+        ? 'No textual diff for ${baseName(block.path)} '
+              '(binary file or metadata-only change).'
+        : 'No lines to show for this block.';
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.insert_drive_file_outlined,
+            size: 28,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A call-site link inside a code line.
+class CallSiteLink extends StatelessWidget {
+  const CallSiteLink({
+    super.key,
+    required this.text,
+    required this.style,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  final String text;
+  final TextStyle style;
+  final String tooltip;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: tooltip,
+    child: MouseRegion(
+      cursor: onTap == null ? MouseCursor.defer : SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Semantics(
+          link: true,
+          label: tooltip,
+          child: Text(text, style: style, softWrap: false, maxLines: 1),
+        ),
+      ),
+    ),
+  );
+}

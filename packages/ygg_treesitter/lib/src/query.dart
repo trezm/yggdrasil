@@ -118,7 +118,7 @@ final class CompiledQuery {
         ];
         final predicates = [
           for (var p = 0; p < yggQueryPatternCount(query); p++)
-            _predicates(query, p, captures, strings, arena),
+            _parsePredicates(query, p, strings, arena),
         ];
         return CompiledQuery._(language, query, captures, predicates);
       } on FormatException catch (e) {
@@ -202,10 +202,9 @@ final class CompiledQuery {
     return result;
   }
 
-  static List<Predicate> _predicates(
+  static List<Predicate> _parsePredicates(
     Pointer<YggQuery> query,
     int pattern,
-    List<String> captures,
     List<String> strings,
     Arena arena,
   ) {

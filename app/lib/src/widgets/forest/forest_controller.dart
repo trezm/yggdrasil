@@ -17,7 +17,7 @@ enum ForestSection {
 /// One visible line of the tree pane: a section header or a tree node.
 @immutable
 final class ForestRow {
-  const ForestRow.header(this.section, {required this.count})
+  ForestRow.header(this.section, {required this.count})
     : node = null,
       key = 'header:${section.name}',
       parentKey = null,
@@ -144,7 +144,9 @@ class ForestController extends ChangeNotifier {
 
   /// Expands or collapses the node of [blockId].
   void setExpanded(String blockId, bool expanded) {
-    final changed = expanded ? _expanded.add(blockId) : _expanded.remove(blockId);
+    final changed = expanded
+        ? _expanded.add(blockId)
+        : _expanded.remove(blockId);
     if (changed) _changed();
   }
 
@@ -189,7 +191,9 @@ class ForestController extends ChangeNotifier {
       if (at >= 0 && rows[at].blockId == blockId) return at;
     }
     final primary = rows.indexWhere((r) => r.key == _primaryKey[blockId]);
-    return primary >= 0 ? primary : rows.indexWhere((r) => r.blockId == blockId);
+    return primary >= 0
+        ? primary
+        : rows.indexWhere((r) => r.blockId == blockId);
   }
 
   /// Makes the primary row of [blockId] visible: expands its ancestors, clears
@@ -237,10 +241,7 @@ class ForestController extends ChangeNotifier {
   }
 
   List<String> _visibleBlockIds() => _visibleBlocks ??= [
-    ...{
-      for (final r in rows)
-        if (r.blockId case final id?) id,
-    },
+    ...{for (final r in rows) ?r.blockId},
   ];
 
   void _index() {
@@ -250,7 +251,9 @@ class ForestController extends ChangeNotifier {
     void visit(TreeNode node, String key, List<String> ancestors) {
       _nodeCount++;
       _ancestors[key] = ancestors;
-      if (node.kind == TreeNodeKind.block) _primaryKey.putIfAbsent(node.blockId, () => key);
+      if (node.kind == TreeNodeKind.block) {
+        _primaryKey.putIfAbsent(node.blockId, () => key);
+      }
       for (var i = 0; i < node.children.length; i++) {
         visit(node.children[i], '$key.$i', [...ancestors, node.blockId]);
       }
@@ -265,7 +268,11 @@ class ForestController extends ChangeNotifier {
 
   void _expandDefault() {
     final large = _nodeCount > largeForestThreshold;
-    for (final roots in [_forest.callTrees, _forest.declarations, _forest.others]) {
+    for (final roots in [
+      _forest.callTrees,
+      _forest.declarations,
+      _forest.others,
+    ]) {
       for (final root in roots) {
         if (large) {
           if (root.children.isNotEmpty) _expanded.add(root.blockId);
@@ -343,7 +350,15 @@ class ForestController extends ChangeNotifier {
       );
       if (expanded) {
         for (var i = 0; i < node.children.length; i++) {
-          _emit(section, node.children[i], '$key.$i', key, depth + 1, query, out);
+          _emit(
+            section,
+            node.children[i],
+            '$key.$i',
+            key,
+            depth + 1,
+            query,
+            out,
+          );
         }
       }
       return true;

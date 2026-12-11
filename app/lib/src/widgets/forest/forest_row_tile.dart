@@ -30,7 +30,10 @@ class ForestSectionHeader extends StatelessWidget {
           children: [
             Text(row.section.title.toUpperCase(), style: style),
             const SizedBox(width: 6),
-            Text('${row.count}', style: style?.copyWith(fontWeight: FontWeight.w400)),
+            Text(
+              '${row.count}',
+              style: style?.copyWith(fontWeight: FontWeight.w400),
+            ),
           ],
         ),
       ),
@@ -173,7 +176,9 @@ class ForestNodeTile extends StatelessWidget {
   }
 
   List<Widget> _trailing(BuildContext context, ReviewColors colors) {
-    final small = Theme.of(context).textTheme.bodySmall?.copyWith(color: colors.dimmedText);
+    final small = Theme.of(
+      context,
+    ).textTheme.bodySmall?.copyWith(color: colors.dimmedText);
     final kind = row.node!.kind;
     return [
       if (_ambiguous)
@@ -311,5 +316,6 @@ class _GuidePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_GuidePainter old) => old.depth != depth || old.color != color;
+  bool shouldRepaint(_GuidePainter old) =>
+      old.depth != depth || old.color != color;
 }
