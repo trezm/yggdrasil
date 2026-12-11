@@ -2,4 +2,5 @@
 /// graph, forest).
 library;
 
+export 'diff.dart';
 export 'model.dart';
