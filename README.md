@@ -175,16 +175,34 @@ The full design, including the resolution table, is in
 Each package has its own tests: `dart test` in the packages, `flutter test` in
 `app/`.
 
-## Limitations
+## Accuracy and limitations
 
-- Resolution is syntactic. Calls through values whose type is not declared
-  and whose name says nothing (`x.run()`), dynamic dispatch, re-exports and
-  callbacks passed by name can be missed; the callee then shows up as its own
-  root rather than under its caller. It is still in the forest and still
-  reviewed.
-- Only changed files are parsed. A changed function that is reached only
-  through an unchanged intermediary is a separate root.
-- GitHub only: github.com pull requests via the REST API. Resolving review
-  threads and suggestions are not supported.
+Call resolution is syntactic: there is no type checker behind it. It was
+measured on 15 commit ranges of five open-source projects (Rust, Go, Python,
+JavaScript, TypeScript) by reading edges against the source. On the current
+version all 203 resolved edges that were read are correct, and 60 of 63
+ambiguous (`?`) edges are. The resolver prefers leaving an edge out, or
+marking it `?`, over drawing a wrong one. What that costs:
+
+- A call on a value whose type is not declared and whose name says nothing
+  (`x.run()`, `self.client.get()`), dynamic dispatch and callbacks passed by
+  name are not linked. The callee then shows up as its own root rather than
+  under its caller. It is still in the forest and still reviewed.
+- A name that a package re-exports (`from flask import Flask`, `import * as z
+  from "zod"`) is linked as a guess (`?`): the file that does the re-exporting
+  is usually unchanged, and only changed files are parsed.
+- For the same reason, a changed function that is reached only through an
+  unchanged intermediary is a separate root.
+- Test-support modules (`testing.rs`, `test_helpers.go`) count as tests, even
+  when they are part of the public API.
+
+Other limits:
+
+- github.com only. Pull requests on GitHub Enterprise hosts are refused by
+  the app (the command-line tool accepts them). Resolving review threads and
+  suggestions are not supported.
+- The GitHub paths (loading a pull request, comments, submitting a review,
+  the device sign-in) are covered by tests against a fake API; they have not
+  been run against github.com from the environment this was built in.
 - macOS and Windows builds are set up but have only been built and run on
   Linux so far.
