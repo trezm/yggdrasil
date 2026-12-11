@@ -276,9 +276,10 @@ type-aware (LSP, SCIP) without touching the rest.
 
 ### 1.3 Forest construction
 
-Callable blocks are split into **code** and **tests** (`isTest`), so that
-production entry points lead and a test never becomes the parent under which
-production code is first shown.
+Callable blocks are split into **code** and **tests** (`isTest`: tests,
+benchmarks, examples and fixtures), so that production entry points lead and
+a test or an example never becomes the parent under which production code is
+first shown. The section is labelled **Tests & examples**.
 
 Over the code blocks and the edges between them (self-edges dropped, at most
 one edge per pair):
@@ -370,12 +371,14 @@ one call parses a buffer and runs a query, returning all captures as a flat
 Per language we ship two query files:
 
 - `symbols.scm` — our own query (not upstream `tags.scm`) capturing
-  definitions with their kind, name and extent, and calls with their name and
-  receiver;
+  definitions with their kind, name, extent and supertypes; calls with their
+  name and receiver; bindings (parameters, locals, receivers) with their
+  declared types; and imports;
 - `highlights.scm` — the grammar's upstream highlight query.
 
-Scope chains (`Foo::bar`), Go receivers, Rust `impl` targets, leading doc
-comments and UTF-8 → UTF-16 column conversion are handled in Dart.
+Scope chains (`Foo::bar`), Go receivers, Rust `impl` targets and `use`
+trees, leading doc comments, TypeScript overload signatures and UTF-8 →
+UTF-16 column conversion are handled in Dart.
 
 Supported in v1: Rust, Python, JavaScript, TypeScript, TSX, Go, Dart. Adding a
 language is one `grammars.json` entry, two query files and a table row.
@@ -457,7 +460,7 @@ block.
 | Decision | Why | Cost |
 |---|---|---|
 | Parse only changed files | Children must themselves be changed, so every edge's endpoints are in changed files. Fast, and works through the API without a clone. | No bridging through unchanged intermediaries (`A → unchanged → B` shows two roots). See §4. |
-| Name-based call resolution | Language-agnostic, zero setup, instant. | Heuristic; ambiguous edges are marked, generic names are dropped. |
+| Call resolution by name plus syntactic evidence (definitions, imports, declared types) | Language-agnostic, zero setup, instant. | Heuristic; ambiguous edges are marked, generic names are dropped, and a call on a value of unknown type with a one-word method name (`x.get()`) is not linked. |
 | C build hook rather than a Rust core | One toolchain, small FFI surface. | Grammar sources must be fetched once before the first build. |
 | Our own `symbols.scm` queries | Upstream `tags.scm` lacks receivers and consistent extents. | We maintain one small query per language. |
 | Drafts local until submit | One atomic `POST reviews`, works offline, no orphaned pending reviews. | Drafts are not visible on github.com until submitted. |
@@ -469,6 +472,8 @@ block.
 - Whole-repository indexing to bridge call paths through unchanged code and to
   show unchanged callers of a changed function (impact).
 - Reference edges for types and constants.
-- Type-aware resolution.
+- Type-aware resolution: the types of fields and of expressions
+  (`self.client.get()`, `make().run()`), type aliases, re-exports followed
+  through the files that make them, generic dispatch.
 - Resolving threads, suggestions, pending reviews stored on GitHub (GraphQL).
 - Web and mobile targets.

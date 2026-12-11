@@ -144,14 +144,16 @@ token`.
    Sources: the GitHub API, a local clone of the pull request, or a local git
    range.
 2. **Parse** the base and head versions of every changed file with
-   tree-sitter. One query per language yields definitions, calls, local
-   variable bindings with their declared types, and supertypes.
+   tree-sitter. One query per language yields definitions, calls, imports,
+   local variable bindings with their declared types, and supertypes.
 3. **Attribute** every changed line to one block: the outermost function that
    contains it, else the innermost type/impl/module, else a top-level
    declaration, else the file.
-4. **Resolve calls** between changed functions by name plus evidence: declared
-   types of receivers, supertypes, scopes, module names, and naming
-   conventions. There is no type checker, so an edge is either *resolved*
+4. **Resolve calls** between changed functions by name plus evidence: what
+   the caller's file defines and imports, declared types of receivers,
+   inheritance, scopes and naming conventions. An import counts both ways: it
+   links a call to the module it names, and it rules out a same-named function
+   somewhere else. There is no type checker, so an edge is either *resolved*
    (solid evidence, one target) or *ambiguous* (marked `?`).
 5. **Build the forest**: strongly connected components, roots ordered by the
    size of their tree, every block expanded once.
