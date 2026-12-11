@@ -42,19 +42,9 @@ final class TextRenderer {
     final forest = analysis.forest;
     var marks = false;
 
-    if (forest.callTrees.isNotEmpty) {
-      out.writeln(_bold('CALL TREES (${forest.callTrees.length})'));
-      for (var i = 0; i < forest.callTrees.length; i++) {
-        marks |= _tree(
-          out,
-          graph,
-          forest.callTrees[i],
-          '',
-          i == forest.callTrees.length - 1,
-        );
-      }
-    }
     for (final (title, nodes) in [
+      ('CALL TREES', forest.callTrees),
+      ('TESTS', forest.tests),
       ('TYPES & DECLARATIONS', forest.declarations),
       ('OTHER CHANGES', forest.others),
     ]) {
@@ -90,7 +80,7 @@ final class TextRenderer {
       deletions += f.deletions;
     }
     final files = analysis.files.length;
-    final labels = '${info.headLabel} ← ${info.baseLabel}';
+    final labels = '${info.baseLabel} ← ${info.headLabel}';
     if (info.pullRequest != null) {
       out.writeln(_bold('${info.pullRequest}  ${info.title}'));
     }
@@ -214,15 +204,17 @@ final class TextRenderer {
       ('blocks', '${c.blocks}  (${list(c.blocksByKind)})'),
       ('change types', list(c.blocksByChange)),
       (
+        'callables',
+        '${c.codeCallables + c.testCallables}  (code ${c.codeCallables}, '
+            'test ${c.testCallables})',
+      ),
+      (
         'edges',
         '${c.resolvedEdges + c.ambiguousEdges}  (resolved ${c.resolvedEdges}, '
             'ambiguous ${c.ambiguousEdges})',
       ),
-      (
-        'call trees',
-        '${c.trees}  (single node ${c.singleNodeTrees}, max depth '
-            '${c.maxDepth}, repeats ${c.repeatNodes}, cycles ${c.cycleNodes})',
-      ),
+      ('call trees', _trees(c.callTrees)),
+      ('test trees', _trees(c.testTrees)),
       if (timings != null)
         for (final MapEntry(:key, :value) in timings.stages.entries)
           ('time ${key.name}', _ms(value)),
@@ -232,6 +224,10 @@ final class TextRenderer {
       out.writeln('  ${name.padRight(24)}$value');
     }
   }
+
+  static String _trees(TreeCounts t) =>
+      '${t.trees}  (single node ${t.singleNodeTrees}, max depth ${t.maxDepth}, '
+      'repeats ${t.repeatNodes}, cycles ${t.cycleNodes})';
 
   static String _ms(Duration d) => '${d.inMilliseconds} ms';
 

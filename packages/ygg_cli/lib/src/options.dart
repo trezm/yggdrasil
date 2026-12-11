@@ -110,8 +110,10 @@ ArgParser _treeParser() => ArgParser()
     'pr',
     valueHelp: 'url | owner/repo#n',
     help:
-        'Analyse a GitHub pull request. The token comes from \$GH_TOKEN, '
-        '\$GITHUB_TOKEN or `gh auth token`.',
+        'Analyse a GitHub pull request. The token comes from \$GH_TOKEN or '
+        '\$GITHUB_TOKEN for github.com and *.ghe.com, from '
+        '\$GH_ENTERPRISE_TOKEN or \$GITHUB_ENTERPRISE_TOKEN for other hosts, '
+        'else from `gh auth token --hostname <host>`.',
   )
   ..addFlag('json', negatable: false, help: 'Print a JSON document.')
   ..addFlag(

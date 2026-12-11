@@ -90,7 +90,16 @@ def clean(text):
     return text.strip()
 ''');
     write(repo, 'README.md', 'Hello, world\n');
-    git(repo, ['commit', '--quiet', '-am', 'Tokenize and clean']);
+    write(repo, 'tests/test_app.py', '''
+from app import clean
+
+
+def test_clean():
+    assert clean(" a ") == "a"
+''');
+    write(repo, 'src/broken.rs', 'fn broken( {\n');
+    git(repo, ['add', '.']);
+    git(repo, ['commit', '--quiet', '-m', 'Tokenize and clean']);
   });
 
   tearDownAll(() => temp.deleteSync(recursive: true));
@@ -105,35 +114,34 @@ def clean(text):
         lines[0],
         matches(
           RegExp(
-            r'^HEAD ← main  \([0-9a-f]{7}\.\.[0-9a-f]{7}\)  3 files  \+\d+ −\d+$',
+            r'^main ← HEAD  \([0-9a-f]{7}\.\.[0-9a-f]{7}\)  5 files  \+\d+ −\d+$',
           ),
         ),
       );
       expect(lines[1], 'Tokenize and clean');
-      expect(
-        r.out,
-        contains('''
+      expect(lines.skip(2).join('\n'), '''
 CALL TREES (3)
 ├─ ƒ load  app.py:1  +1 −1
 │  └─ ƒ clean  app.py:5  +2  [new]
 ├─ ƒ parse  src/lib.rs:1  +1 −1
 │  └─ ƒ tokenize  src/lib.rs:5  +3  [new]
 └─ ƒ unused  src/lib.rs:5  −1  [removed]
-OTHER CHANGES (2)
+TESTS (1)
+└─ ƒ test_clean  tests/test_app.py:4  +2  [new]
+   └─ ƒ clean  app.py:5  ↗
+OTHER CHANGES (4)
 ├─ ▤ README.md  +1 −1
-└─ ▤ app.py (file scope)  +2
-'''),
-      );
-      expect(
-        r.out,
-        contains('  app.py#load → app.py#clean  resolved  head:2:12'),
-      );
-      expect(
-        r.out,
-        contains(
-          '  src/lib.rs#parse → src/lib.rs#tokenize  resolved  head:2:5',
-        ),
-      );
+├─ ▤ app.py (file scope)  +2
+├─ ▤ src/broken.rs (file scope)  +1  [new]
+└─ ▤ tests/test_app.py (file scope)  +3  [new]
+legend: ? ambiguous edge   ↗ shown above   ↻ calls an ancestor
+EDGES (3)
+  app.py#load → app.py#clean  resolved  head:2:12
+  src/lib.rs#parse → src/lib.rs#tokenize  resolved  head:2:5
+  tests/test_app.py#test_clean → app.py#clean  resolved  head:5:12
+WARNINGS (1)
+  Syntax errors in 1 file, results may be incomplete: src/broken.rs
+''');
     });
 
     test('the default base, --repo and --json', () async {
@@ -151,6 +159,18 @@ OTHER CHANGES (2)
         ids,
         containsAll(['app.py#clean', 'src/lib.rs#tokenize', 'README.md']),
       );
+      final forest = json['forest']! as Map<String, Object?>;
+      expect(
+        [
+          for (final t
+              in (forest['tests']! as List).cast<Map<String, Object?>>())
+            t['block'],
+        ],
+        ['tests/test_app.py#test_clean'],
+      );
+      expect(json['warnings'], [
+        'Syntax errors in 1 file, results may be incomplete: src/broken.rs',
+      ]);
     });
 
     test('--stats', () async {
@@ -160,6 +180,11 @@ OTHER CHANGES (2)
       expect(
         r.out,
         contains(RegExp(r'call trees +3  \(single node 1, max depth 2')),
+      );
+      expect(r.out, contains(RegExp(r'callables +6  \(code 5, test 1\)')));
+      expect(
+        r.out,
+        contains(RegExp(r'test trees +1  \(single node 0, max depth 2')),
       );
       expect(r.out, contains(RegExp(r'time parsing +\d+ ms')));
     });
@@ -197,7 +222,8 @@ OTHER CHANGES (2)
       request,
     ) async {
       seen.add(request);
-      final path = request.url.path;
+      // GitHub Enterprise Server serves the same API under /api/v3.
+      final path = request.url.path.replaceFirst(RegExp('^/api/v3'), '');
       Object? body;
       if (path == '/repos/o/r/pulls/5') {
         body = {
@@ -234,6 +260,21 @@ OTHER CHANGES (2)
       );
     });
 
+    /// A runner that plays `gh auth token`, recording its calls; [token]
+    /// null means gh has no login for the host.
+    ProcessRunner fakeGh(List<List<String>> calls, String? token) =>
+        (
+          String executable,
+          List<String> args, {
+          String? workingDirectory,
+          Map<String, String>? environment,
+        }) async {
+          calls.add([executable, ...args]);
+          return token == null
+              ? const RunResult(exitCode: 1)
+              : RunResult(exitCode: 0, stdout: utf8.encode('$token\n'));
+        };
+
     test('through the GitHub API with a token from the environment', () async {
       final seen = <http.Request>[];
       final r = await ygg(
@@ -246,7 +287,7 @@ OTHER CHANGES (2)
       expect(r.code, 0);
       expect(r.out, '''
 o/r#5  Extract g
-me:g ← main  (1111111..2222222)  1 file  +4 −1
+main ← me:g  (1111111..2222222)  1 file  +4 −1
 CALL TREES (1)
 └─ ƒ f  a.py:1  +1 −1
    └─ ƒ g  a.py:5  +2  [new]
@@ -259,20 +300,10 @@ OTHER CHANGES (1)
     test('token from gh when the environment has none', () async {
       final seen = <http.Request>[];
       final calls = <List<String>>[];
-      Future<RunResult> gh(
-        String executable,
-        List<String> args, {
-        String? workingDirectory,
-        Map<String, String>? environment,
-      }) async {
-        calls.add([executable, ...args]);
-        return RunResult(exitCode: 0, stdout: utf8.encode('from-gh\n'));
-      }
-
       final r = await ygg(
         ['tree', '--pr', 'o/r#5', '--json'],
         cwd: temp.path,
-        runner: gh,
+        runner: fakeGh(calls, 'from-gh'),
         httpClient: () => fakeGitHub(seen),
       );
       expect(r.code, 0, reason: r.err);
@@ -281,21 +312,121 @@ OTHER CHANGES (1)
     });
 
     test('no token', () async {
-      Future<RunResult> noGh(
-        String executable,
-        List<String> args, {
-        String? workingDirectory,
-        Map<String, String>? environment,
-      }) async => const RunResult(exitCode: 1);
-
       final r = await ygg(
         ['tree', '--pr', 'o/r#5'],
         cwd: temp.path,
-        runner: noGh,
+        runner: fakeGh([], null),
         httpClient: () => MockClient((_) async => fail('no request expected')),
       );
       expect(r.code, exitFailure);
-      expect(r.err, startsWith('ygg: No GitHub token for github.com'));
+      expect(
+        r.err,
+        'ygg: No GitHub token for github.com: set GH_TOKEN or GITHUB_TOKEN, '
+        'or log in with `gh auth login --hostname github.com`.\n',
+      );
+    });
+
+    group('token per host', () {
+      test('tokenVariables follows gh', () {
+        expect(tokenVariables('github.com'), ['GH_TOKEN', 'GITHUB_TOKEN']);
+        expect(tokenVariables('GitHub.com'), ['GH_TOKEN', 'GITHUB_TOKEN']);
+        expect(tokenVariables('acme.ghe.com'), ['GH_TOKEN', 'GITHUB_TOKEN']);
+        for (final host in [
+          'ghe.example.com',
+          'github.com.evil.io',
+          'ghe.com',
+        ]) {
+          expect(tokenVariables(host), [
+            'GH_ENTERPRISE_TOKEN',
+            'GITHUB_ENTERPRISE_TOKEN',
+          ], reason: host);
+        }
+      });
+
+      test('GH_TOKEN is sent to a *.ghe.com host', () async {
+        final seen = <http.Request>[];
+        final r = await ygg(
+          ['tree', '--pr', 'https://acme.ghe.com/o/r/pull/5'],
+          cwd: temp.path,
+          environment: {'GH_TOKEN': 'cloud', 'GH_ENTERPRISE_TOKEN': 'ent'},
+          httpClient: () => fakeGitHub(seen),
+        );
+        expect(r.code, 0, reason: r.err);
+        expect(seen.first.headers['authorization'], 'Bearer cloud');
+      });
+
+      test('another host gets GH_ENTERPRISE_TOKEN, not GH_TOKEN', () async {
+        final seen = <http.Request>[];
+        final r = await ygg(
+          ['tree', '--pr', 'https://ghe.example.com/o/r/pull/5'],
+          cwd: temp.path,
+          environment: {'GH_TOKEN': 'public', 'GITHUB_ENTERPRISE_TOKEN': 'ent'},
+          httpClient: () => fakeGitHub(seen),
+        );
+        expect(r.code, 0, reason: r.err);
+        expect(seen.first.url.host, 'ghe.example.com');
+        expect(seen.map((q) => q.headers['authorization']).toSet(), {
+          'Bearer ent',
+        });
+      });
+
+      test('GH_TOKEN with another host falls through to gh', () async {
+        final seen = <http.Request>[];
+        final calls = <List<String>>[];
+        final r = await ygg(
+          ['tree', '--pr', 'https://ghe.example.com/o/r/pull/5'],
+          cwd: temp.path,
+          environment: {'GH_TOKEN': 'public', 'GITHUB_TOKEN': 'public'},
+          runner: fakeGh(calls, 'from-gh'),
+          httpClient: () => fakeGitHub(seen),
+        );
+        expect(r.code, 0, reason: r.err);
+        expect(calls.single, [
+          'gh',
+          'auth',
+          'token',
+          '--hostname',
+          'ghe.example.com',
+        ]);
+        expect(seen.map((q) => q.headers['authorization']).toSet(), {
+          'Bearer from-gh',
+        });
+      });
+
+      test('GH_TOKEN with another host and no gh login fails', () async {
+        final calls = <List<String>>[];
+        final r = await ygg(
+          ['tree', '--pr', 'https://github.com.evil.io/o/r/pull/5'],
+          cwd: temp.path,
+          environment: {'GH_TOKEN': 'public'},
+          runner: fakeGh(calls, null),
+          httpClient: () =>
+              MockClient((_) async => fail('no request expected')),
+        );
+        expect(r.code, exitFailure);
+        expect(
+          r.err,
+          'ygg: No GitHub token for github.com.evil.io: set GH_ENTERPRISE_TOKEN '
+          'or GITHUB_ENTERPRISE_TOKEN, or log in with '
+          '`gh auth login --hostname github.com.evil.io`.\n',
+        );
+        expect(calls.single.last, 'github.com.evil.io');
+      });
+
+      test('GH_ENTERPRISE_TOKEN is not sent to github.com', () async {
+        final seen = <http.Request>[];
+        final calls = <List<String>>[];
+        final r = await ygg(
+          ['tree', '--pr', 'o/r#5'],
+          cwd: temp.path,
+          environment: {'GH_ENTERPRISE_TOKEN': 'ent'},
+          runner: fakeGh(calls, 'from-gh'),
+          httpClient: () => fakeGitHub(seen),
+        );
+        expect(r.code, 0, reason: r.err);
+        expect(calls, hasLength(1));
+        expect(seen.first.headers['authorization'], 'Bearer from-gh');
+      });
     });
 
     test('GitHub errors are reported without a stack trace', () async {

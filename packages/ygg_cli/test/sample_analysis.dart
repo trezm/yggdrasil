@@ -6,6 +6,8 @@ import 'package:ygg_core/model.dart';
 ///   `old` (resolved, base-side site); `parse` calls `main` back (a cycle);
 /// - `run` calls `parse` (ambiguous), which is expanded under `main` already
 ///   (a repeat);
+/// - the test `test_run` calls `run` (resolved), shown as a repeat under
+///   TESTS;
 /// - a container, a file-scope block and a whole-file block.
 ReviewAnalysis sampleAnalysis({List<String> warnings = const []}) {
   const blocks = [
@@ -99,6 +101,19 @@ ReviewAnalysis sampleAnalysis({List<String> warnings = const []}) {
       language: 'python',
     ),
     ChangeBlock(
+      id: 'tests/test_b.py#test_run',
+      kind: BlockKind.callable,
+      changeType: ChangeType.added,
+      path: 'tests/test_b.py',
+      name: 'test_run',
+      qualifiedName: 'test_run',
+      symbolKind: SymbolKind.function,
+      headSpan: LineSpan(1, 2),
+      additions: 2,
+      language: 'python',
+      isTest: true,
+    ),
+    ChangeBlock(
       id: 'README.md',
       kind: BlockKind.file,
       changeType: ChangeType.modified,
@@ -138,6 +153,11 @@ ReviewAnalysis sampleAnalysis({List<String> warnings = const []}) {
     sites: [CallSite(side: DiffSide.head, line: 7, column: 4, endColumn: 9)],
     confidence: EdgeConfidence.ambiguous,
   );
+  const testToRun = CallEdge(
+    from: 'tests/test_b.py#test_run',
+    to: 'tools/b.py#run',
+    sites: [CallSite(side: DiffSide.head, line: 2, column: 4, endColumn: 7)],
+  );
   return ReviewAnalysis(
     info: const ChangeSetInfo(
       title: 'Add a parser',
@@ -159,6 +179,11 @@ ReviewAnalysis sampleAnalysis({List<String> warnings = const []}) {
         additions: 3,
         deletions: 1,
       ),
+      FileChange(
+        path: 'tests/test_b.py',
+        status: FileStatus.added,
+        additions: 2,
+      ),
       FileChange(path: 'README.md', status: FileStatus.modified, additions: 2),
     ],
     graph: ChangeGraph(
@@ -169,6 +194,7 @@ ReviewAnalysis sampleAnalysis({List<String> warnings = const []}) {
         mainToOld,
         parseToMain,
         runToParse,
+        testToRun,
       ],
     ),
     forest: const ChangeForest(
@@ -198,6 +224,18 @@ ReviewAnalysis sampleAnalysis({List<String> warnings = const []}) {
               blockId: 'src/a.rs#Parser::parse',
               kind: TreeNodeKind.repeat,
               via: runToParse,
+            ),
+          ],
+        ),
+      ],
+      tests: [
+        TreeNode(
+          blockId: 'tests/test_b.py#test_run',
+          children: [
+            TreeNode(
+              blockId: 'tools/b.py#run',
+              kind: TreeNodeKind.repeat,
+              via: testToRun,
             ),
           ],
         ),

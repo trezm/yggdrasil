@@ -60,6 +60,11 @@ For a file with symbols on at least one side:
   A removed line inside a base definition that has a head counterpart belongs
   to that (modified) block; without a counterpart it belongs to a `removed`
   block for the base definition.
+- A changed **blank line** outside every callable follows its neighbour: it
+  takes the owner of the nearest non-blank changed line in the same run of
+  consecutive changed lines (the next one if there is one, else the previous).
+  Otherwise the separator line that comes with every added method would be
+  charged to the enclosing `impl` or class and show up as a block of its own.
 - A block exists only if at least one changed line is attributed to it.
 - `changeType`: `added` (exists at head only), `removed` (base only),
   `modified` (both).

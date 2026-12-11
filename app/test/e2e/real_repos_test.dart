@@ -2,7 +2,6 @@
 // isolate, LocalGitChangeSource, TreeSitterAnalyzer) and checks structural
 // invariants of the result. Prints one measurement line per repository.
 // Skipped for repositories that are not present on this machine.
-import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';

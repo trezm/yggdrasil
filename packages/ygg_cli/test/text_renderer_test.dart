@@ -7,7 +7,7 @@ import 'sample_analysis.dart';
 void main() {
   test('renders the forest with every marker', () {
     expect(const TextRenderer().render(sampleAnalysis()), '''
-feature ← main  (0123456..fedcba9)  3 files  +12 −6
+main ← feature  (0123456..fedcba9)  4 files  +14 −6
 Add a parser
 CALL TREES (2)
 ├─ ƒ main  src/a.rs:1  +2 −1
@@ -17,6 +17,9 @@ CALL TREES (2)
 │  └─ ƒ old  src/a.rs:10  −4  [removed]
 └─ ƒ run  tools/b.py:6  +2  [new]
    └─ ƒ Parser::parse  src/a.rs:8  ?  ↗
+TESTS (1)
+└─ ƒ test_run  tests/test_b.py:1  +2  [new]
+   └─ ƒ run  tools/b.py:6  ↗
 TYPES & DECLARATIONS (1)
 └─ ◇ impl Config @Display  src/a.rs:12  +1
 OTHER CHANGES (2)
@@ -40,18 +43,21 @@ legend: ? ambiguous edge   ↗ shown above   ↻ calls an ancestor
       text,
       endsWith('''
 legend: ? ambiguous edge   ↗ shown above   ↻ calls an ancestor
-EDGES (5)
+EDGES (6)
   src/a.rs#main → src/a.rs#Parser::parse  resolved  head:2:5
   src/a.rs#main → tools/b.py#helper  ambiguous  head:3:5
   src/a.rs#main → src/a.rs#old  resolved  head:4:5 base:4:5
   src/a.rs#Parser::parse → src/a.rs#main  resolved  head:9:9
   tools/b.py#run → src/a.rs#Parser::parse  ambiguous  head:7:5
+  tests/test_b.py#test_run → tools/b.py#run  resolved  head:2:5
 STATS
-  files                   3
-  blocks                  8  (callable 5, container 1, fileScope 1, file 1)
-  change types            added 2, modified 5, removed 1
-  edges                   5  (resolved 3, ambiguous 2)
+  files                   4
+  blocks                  9  (callable 6, container 1, fileScope 1, file 1)
+  change types            added 3, modified 5, removed 1
+  callables               6  (code 5, test 1)
+  edges                   6  (resolved 4, ambiguous 2)
   call trees              2  (single node 0, max depth 3, repeats 1, cycles 1)
+  test trees              1  (single node 0, max depth 2, repeats 1, cycles 0)
   time fetchingChanges    3 ms
   time parsing            40 ms
   time total              50 ms

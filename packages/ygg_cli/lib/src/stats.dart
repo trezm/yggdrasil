@@ -45,14 +45,9 @@ final class StageTimer {
   }
 }
 
-/// Structural counts of an analysis.
-final class AnalysisCounts {
-  const AnalysisCounts({
-    required this.files,
-    required this.blocksByKind,
-    required this.blocksByChange,
-    required this.resolvedEdges,
-    required this.ambiguousEdges,
+/// Shape of one forest section (call trees or test trees).
+final class TreeCounts {
+  const TreeCounts({
     required this.trees,
     required this.singleNodeTrees,
     required this.maxDepth,
@@ -60,14 +55,8 @@ final class AnalysisCounts {
     required this.cycleNodes,
   });
 
-  /// Counts [analysis].
-  factory AnalysisCounts.of(ReviewAnalysis analysis) {
-    final byKind = {for (final k in BlockKind.values) k: 0};
-    final byChange = {for (final c in ChangeType.values) c: 0};
-    for (final block in analysis.graph.blocks.values) {
-      byKind[block.kind] = byKind[block.kind]! + 1;
-      byChange[block.changeType] = byChange[block.changeType]! + 1;
-    }
+  /// Counts [roots].
+  factory TreeCounts.of(List<TreeNode> roots) {
     var repeats = 0, cycles = 0, maxDepth = 0;
     void walk(TreeNode node, int depth) {
       if (depth > maxDepth) maxDepth = depth;
@@ -83,8 +72,57 @@ final class AnalysisCounts {
       }
     }
 
-    for (final tree in analysis.forest.callTrees) {
+    for (final tree in roots) {
       walk(tree, 1);
+    }
+    return TreeCounts(
+      trees: roots.length,
+      singleNodeTrees: roots.where((t) => t.children.isEmpty).length,
+      maxDepth: maxDepth,
+      repeatNodes: repeats,
+      cycleNodes: cycles,
+    );
+  }
+
+  /// Number of trees.
+  final int trees;
+
+  /// Trees that consist of their root only.
+  final int singleNodeTrees;
+
+  /// Nodes on the longest root-to-leaf path (0 without trees).
+  final int maxDepth;
+
+  /// [TreeNodeKind.repeat] nodes.
+  final int repeatNodes;
+
+  /// [TreeNodeKind.cycle] nodes.
+  final int cycleNodes;
+}
+
+/// Structural counts of an analysis.
+final class AnalysisCounts {
+  const AnalysisCounts({
+    required this.files,
+    required this.blocksByKind,
+    required this.blocksByChange,
+    required this.codeCallables,
+    required this.testCallables,
+    required this.resolvedEdges,
+    required this.ambiguousEdges,
+    required this.callTrees,
+    required this.testTrees,
+  });
+
+  /// Counts [analysis].
+  factory AnalysisCounts.of(ReviewAnalysis analysis) {
+    final byKind = {for (final k in BlockKind.values) k: 0};
+    final byChange = {for (final c in ChangeType.values) c: 0};
+    var tests = 0;
+    for (final block in analysis.graph.blocks.values) {
+      byKind[block.kind] = byKind[block.kind]! + 1;
+      byChange[block.changeType] = byChange[block.changeType]! + 1;
+      if (block.kind == BlockKind.callable && block.isTest) tests++;
     }
     final edges = analysis.graph.edges;
     final resolved = edges
@@ -94,15 +132,12 @@ final class AnalysisCounts {
       files: analysis.files.length,
       blocksByKind: byKind,
       blocksByChange: byChange,
+      codeCallables: byKind[BlockKind.callable]! - tests,
+      testCallables: tests,
       resolvedEdges: resolved,
       ambiguousEdges: edges.length - resolved,
-      trees: analysis.forest.callTrees.length,
-      singleNodeTrees: analysis.forest.callTrees
-          .where((t) => t.children.isEmpty)
-          .length,
-      maxDepth: maxDepth,
-      repeatNodes: repeats,
-      cycleNodes: cycles,
+      callTrees: TreeCounts.of(analysis.forest.callTrees),
+      testTrees: TreeCounts.of(analysis.forest.tests),
     );
   }
 
@@ -115,27 +150,23 @@ final class AnalysisCounts {
   /// Blocks per [ChangeType], every type present.
   final Map<ChangeType, int> blocksByChange;
 
+  /// [BlockKind.callable] blocks that are not test code.
+  final int codeCallables;
+
+  /// [BlockKind.callable] blocks that are test code ([ChangeBlock.isTest]).
+  final int testCallables;
+
   /// Edges with [EdgeConfidence.resolved].
   final int resolvedEdges;
 
   /// Edges with [EdgeConfidence.ambiguous].
   final int ambiguousEdges;
 
-  /// Number of call trees.
-  final int trees;
+  /// The [ChangeForest.callTrees] section.
+  final TreeCounts callTrees;
 
-  /// Call trees that consist of their root only.
-  final int singleNodeTrees;
-
-  /// Nodes on the longest root-to-leaf path of any call tree (0 without
-  /// trees).
-  final int maxDepth;
-
-  /// [TreeNodeKind.repeat] nodes in the call trees.
-  final int repeatNodes;
-
-  /// [TreeNodeKind.cycle] nodes in the call trees.
-  final int cycleNodes;
+  /// The [ChangeForest.tests] section.
+  final TreeCounts testTrees;
 
   /// All blocks.
   int get blocks => blocksByKind.values.fold(0, (a, b) => a + b);

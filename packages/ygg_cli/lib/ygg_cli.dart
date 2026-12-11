@@ -18,5 +18,6 @@ export 'src/options.dart'
         exitUsage,
         parseCommand,
         usage;
-export 'src/stats.dart' show AnalysisCounts, StageTimer, StageTimings;
+export 'src/stats.dart'
+    show AnalysisCounts, StageTimer, StageTimings, TreeCounts;
 export 'src/text_renderer.dart' show TextRenderer;

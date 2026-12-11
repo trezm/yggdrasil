@@ -120,7 +120,7 @@ class LocalGitChangeSource implements ChangeSource {
     ]);
     final [subject, author] = headCommit.split('\x00');
     return ChangeSetInfo(
-      title: count == 1 ? subject : '$head ← $base',
+      title: count == 1 ? subject : '$base ← $head',
       author: author.isEmpty ? null : author,
       baseLabel: base,
       headLabel: head,
@@ -131,7 +131,8 @@ class LocalGitChangeSource implements ChangeSource {
 
   /// [ChangeSetInfo.baseSha] is the merge base of [base] and [head]. The
   /// title is the head commit's subject when the range holds one commit,
-  /// else `head ← base`; the author is the head commit's author.
+  /// else `base ← head` (GitHub's order); the author is the head commit's
+  /// author.
   @override
   Future<ChangeSetInfo> info() => _info();
 

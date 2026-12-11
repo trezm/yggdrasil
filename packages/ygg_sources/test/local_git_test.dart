@@ -90,7 +90,7 @@ void main() {
     await sandbox.git('repo', ['checkout', '-q', 'feature']);
     await sandbox.write('repo', 'more.txt', 'more\n');
     await sandbox.commit('repo', 'Second');
-    expect((await source().info()).title, 'feature ← main');
+    expect((await source().info()).title, 'main ← feature');
   });
 
   test(

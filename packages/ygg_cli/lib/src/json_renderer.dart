@@ -10,7 +10,10 @@ import 'stats.dart';
 /// The JSON document for [analysis], as nested maps with a fixed key order.
 ///
 /// Top-level keys: `info`, `files`, `blocks`, `edges`, `forest`, `warnings`,
-/// and `stats` when [counts] is given. Every object always has all of its
+/// and `stats` when [counts] is given. `forest` has `callTrees` and `tests`
+/// (nested nodes), then `declarations` and `others` (block ids), in that
+/// order; every block id occurs in exactly one of them as a node of kind
+/// `block`. Every object always has all of its
 /// keys (absent values are `null`). Lines are 1-based; call-site columns are
 /// the model's 0-based UTF-16 `[column, endColumn)` range.
 Map<String, Object?> analysisToJson(
@@ -61,6 +64,7 @@ Map<String, Object?> analysisToJson(
           'additions': b.additions,
           'deletions': b.deletions,
           'language': b.language,
+          'isTest': b.isTest,
         },
     ],
     'edges': [
@@ -82,6 +86,7 @@ Map<String, Object?> analysisToJson(
     ],
     'forest': {
       'callTrees': [for (final t in analysis.forest.callTrees) _node(t)],
+      'tests': [for (final t in analysis.forest.tests) _node(t)],
       'declarations': [for (final t in analysis.forest.declarations) t.blockId],
       'others': [for (final t in analysis.forest.others) t.blockId],
     },
@@ -119,13 +124,11 @@ Map<String, Object?> _stats(AnalysisCounts c, StageTimings? timings) => {
     for (final MapEntry(:key, :value) in c.blocksByChange.entries)
       key.name: value,
   },
+  'callables': {'code': c.codeCallables, 'test': c.testCallables},
   'edgesResolved': c.resolvedEdges,
   'edgesAmbiguous': c.ambiguousEdges,
-  'trees': c.trees,
-  'singleNodeTrees': c.singleNodeTrees,
-  'maxDepth': c.maxDepth,
-  'repeatNodes': c.repeatNodes,
-  'cycleNodes': c.cycleNodes,
+  'callTrees': _trees(c.callTrees),
+  'testTrees': _trees(c.testTrees),
   'timingsMs': timings == null
       ? null
       : {
@@ -133,4 +136,12 @@ Map<String, Object?> _stats(AnalysisCounts c, StageTimings? timings) => {
             key.name: value.inMilliseconds,
           'total': timings.total.inMilliseconds,
         },
+};
+
+Map<String, Object?> _trees(TreeCounts t) => {
+  'trees': t.trees,
+  'singleNodeTrees': t.singleNodeTrees,
+  'maxDepth': t.maxDepth,
+  'repeatNodes': t.repeatNodes,
+  'cycleNodes': t.cycleNodes,
 };
