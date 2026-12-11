@@ -533,6 +533,62 @@ void main() {
       );
     });
 
+    test('a binding of the caller shadows a file-level one', () {
+      final shadowed = CallerScope(
+        locals: [
+          bind('s', ['Server']),
+        ],
+        fileLevel: [
+          bind('s', ['App']),
+        ],
+      );
+      expect(
+        grade(
+          call('handle', 's'),
+          method('src/a.rs', 'Server', 'handle'),
+          scope: shadowed,
+        ),
+        CallGrade.strong,
+      );
+      expect(
+        grade(
+          call('handle', 's'),
+          method('src/a.rs', 'App', 'handle'),
+          scope: shadowed,
+        ),
+        CallGrade.rejected,
+      );
+      // An untyped local hides the file-level type: the receiver is unknown
+      // and rows 22-25 apply.
+      final untyped = CallerScope(
+        locals: [bind('s')],
+        fileLevel: [
+          bind('s', ['App']),
+        ],
+      );
+      expect(
+        grade(
+          call('use_middleware', 's'),
+          method('src/a.rs', 'App', 'use_middleware'),
+          scope: untyped,
+        ),
+        CallGrade.weak,
+      );
+      // Without the local, the file-level type applies.
+      expect(
+        grade(
+          call('use_middleware', 's'),
+          method('src/a.rs', 'App', 'use_middleware'),
+          scope: CallerScope(
+            fileLevel: [
+              bind('s', ['App']),
+            ],
+          ),
+        ),
+        CallGrade.strong,
+      );
+    });
+
     test('22: untyped receiver named like the type', () {
       expect(
         grade(call('parse', 'parser'), method('src/p.rs', 'Parser', 'parse')),
@@ -825,6 +881,17 @@ void main() {
       expect(isDistinctiveName('findCaseInsensitivePath'), isTrue);
       expect(isDistinctiveName('get'), isFalse);
       expect(isDistinctiveName('to_string'), isFalse);
+      // Digit runs are not words for distinctiveness.
+      expect(isDistinctiveName('sha256'), isFalse);
+      expect(isDistinctiveName('utf8'), isFalse);
+      expect(isDistinctiveName('handle2'), isFalse);
+      expect(isDistinctiveName('sha256_digest'), isTrue);
+    });
+
+    test('affinity still uses digit words', () {
+      expect(splitWords('sha256'), ['sha', '256']);
+      expect(hasNameAffinity('utf8', 'Utf8Decoder'), isTrue);
+      expect(hasNameAffinity('sha256', 'Sha256Hasher'), isTrue);
     });
   });
 
@@ -1121,6 +1188,42 @@ end
         );
       },
     );
+
+    test('5,000 changed functions resolve in well under two seconds', () {
+      final text = StringBuffer('class Server\n  fn handle_it\n  end\nend\n');
+      for (var i = 0; i < 5000; i++) {
+        text.write(
+          'fn f$i(p: Server, q)\n'
+          '  let x: Server\n'
+          '  let y\n'
+          '  x.handle_it()\n'
+          '  f${i + 1}()\n'
+          'end\n',
+        );
+      }
+      final file = fileOf('big.toy', null, text.toString());
+      final attribution = attributeFile(
+        file.change,
+        headSymbols: file.headSymbols,
+      );
+      final watch = Stopwatch()..start();
+      final edges = resolveCalls(
+        blocks: attribution.blocks,
+        files: [FileCalls.of(attribution, head: file.headSymbols)],
+      );
+      watch.stop();
+      expect(watch.elapsedMilliseconds, lessThan(2000));
+      // Each f_i calls Server.handle_it and f_(i+1) (absent for the last).
+      expect(edges, hasLength(9999));
+      expect(
+        edges.where(
+          (e) =>
+              e.to == 'big.toy#Server.handle_it' &&
+              e.confidence == EdgeConfidence.resolved,
+        ),
+        hasLength(5000),
+      );
+    });
 
     test('a pair with mixed confidences is resolved', () {
       final edges = resolveCalls(
