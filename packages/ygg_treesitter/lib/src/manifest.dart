@@ -73,7 +73,7 @@ abstract class SourcePin {
 
   /// Content of the stamp file of a complete fetch of this pin.
   String get stamp =>
-      '${jsonEncode({'commit': commit, 'files': copiedPaths})}\n';
+      '${jsonEncode({'repo': repo, 'ref': ref, 'commit': commit, 'files': copiedPaths})}\n';
 
   /// Package-relative files that the build compiles for this pin.
   List<String> get compiledSources;

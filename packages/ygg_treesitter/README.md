@@ -1,0 +1,109 @@
+# ygg_treesitter
+
+`TreeSitterAnalyzer`, the `SyntaxAnalyzer` of yggdrasil (see
+`docs/DESIGN.md` §2.2): definitions, calls and syntax highlighting for Rust,
+Python, JavaScript, TypeScript, TSX, Go and Dart.
+
+## Getting the grammar sources
+
+```
+dart run tool/fetch_grammars.dart          # idempotent; --force refetches
+```
+
+This shallow-fetches every pin of `grammars.json`, checks that the ref still
+resolves to the pinned commit, and copies only the C sources, headers, upstream
+highlight queries and licences into `third_party/` (git-ignored, ~40 MB). It
+needs `git` on `PATH`.
+
+`dart run` builds this package's hook before running any script, so the hook
+cannot refuse to build when `third_party/` is missing — that would also block
+the fetch script. Instead the hook performs the same fetch itself when
+`third_party/` is missing or stale, and fails with a single line naming the
+problem and the fetch command if that fetch fails (e.g. offline). In practice
+`dart test` from a clean checkout just works.
+
+## How the pieces fit
+
+```
+grammars.json ──fetch──▶ third_party/<pin>/…           (+ generated ygg_<lang>_parser.c
+                                                          wrappers, ygg_languages.h)
+hook/build.dart ──native_toolchain_c──▶ one dynamic library = code asset of
+                                        lib/src/native.dart (@Native bindings)
+src/ygg_ts.c       C shim: compile a query; parse + run a query in ONE call,
+                   returning all captures as a flat uint32 array
+queries/<lang>/    symbols.scm (ours), highlights.scm (upstream)
+  └─tool/embed_queries.dart──▶ lib/src/generated/queries.g.dart (committed)
+lib/src/query.dart       CompiledQuery: FFI + text predicates (predicates.dart)
+lib/src/symbols.dart     captures → FileSymbols, language-agnostic
+lib/src/highlights.dart  captures → FileHighlights
+lib/src/languages.dart   the per-language table
+```
+
+Every grammar source is compiled through a generated wrapper translation unit
+with a unique name (`ygg_rust_parser.c` …): all grammars ship a `parser.c`, and
+MSVC names object files after the source file.
+
+Debugging aid: `dart run tool/inspect.dart <file> [--tree]` prints the parse
+tree, the definitions and the calls of a file.
+
+## Capture convention of `symbols.scm`
+
+| Capture | Meaning |
+|---|---|
+| `@definition.<kind>` | The definition node. `<kind>`: `function`, `method`, `constructor`, `type`, `interface`, `impl`, `module`, `constant`, `variable`, `field`, `type_alias`, `macro`. |
+| `@definition.name` | Its name node, used verbatim (surrounding quotes stripped). |
+| `@definition.name.type` | Instead of `.name`: a type expression reduced to its last identifier (`&'a mut fmt::Foo<T>` → `Foo`). |
+| `@definition.scope` | A type outside the definition that is its scope (Go receivers). |
+| `@definition.qualifier` | The `SymbolDef.qualifier` (trait of a Rust impl, name of a Dart extension), reduced like `.name.type`. |
+| `@definition.extent` | Widens the extent of the definition with the same name node (Python decorators, `export`, Dart's sibling function bodies). |
+| `@leading` | Comments, attributes, annotations, decorators. A line made only of such nodes, directly above a definition, joins its span; a blank line stops it. |
+| `@call.name` | Callee name node. |
+| `@call.receiver` | Receiver node(s); several nodes span from the first to the last. |
+| `@call.receiver.path` | Same, and sets `CallRef.viaPath` (Rust `a::b::f()`). |
+
+Rules applied in Dart, identical for every language:
+
+- Matches are merged by name node. The pattern that appears LAST in the file
+  decides the kind (so general patterns go first, specific ones such as
+  `#eq? @definition.name "__init__"` later); extents are unioned. A name with
+  extents but no kind is not a definition.
+- A `function` whose innermost enclosing definition is a `type`, `interface`
+  or `impl` becomes a `method`.
+- `scope` = names of all enclosing containers (by extent), outermost first,
+  plus `@definition.scope`. `qualifier` = own, else the innermost container's.
+- Leading lines never cross into another definition or above the enclosing
+  definition's first line.
+- Several matches for one call name: the widest receiver wins, then the later
+  pattern.
+
+## Highlighting
+
+Upstream `highlights.scm`, evaluated like tree-sitter's own highlighter: an
+inner node's capture wins over an enclosing node's for its range, and of
+several patterns capturing the same range the LAST wins. Captures named `_…`
+are ignored. Predicates `#eq?`, `#not-eq?`, `#match?`, `#not-match?`,
+`#any-of?`, `#not-any-of?` and their `any-` forms are evaluated in Dart
+(regexes translated from Rust syntax by `rustRegExp`); `#set!`, `#is?`,
+`#is-not?` and other `…!` directives are ignored; anything else is rejected
+when the query is compiled.
+
+## Adding a language
+
+1. `grammars.json`: add the pin — `repo`, `ref`, the `commit` it resolves to
+   (`git ls-remote <repo> <ref>`; use the peeled `^{}` SHA of annotated tags),
+   `license`, `files` (parser.c, scanner.c if any, `src/tree_sitter`,
+   `queries/highlights.scm`), and a `languages` entry with `id`, `function`
+   (the `tree_sitter_<x>` entry point), `path` and `sources`. Add `includes`
+   only if a header outside `src/` includes `tree_sitter/parser.h`.
+2. `dart run tool/fetch_grammars.dart`.
+3. `queries/<id>/highlights.scm`: the upstream file(s) under a
+   `; ==== <pin>:<path> (…)` marker line each; check whether upstream orders
+   its patterns for "last wins" (generic `(identifier) @variable` first).
+4. `queries/<id>/symbols.scm`: write it with `dart run tool/inspect.dart
+   <sample> --tree`, using only the captures above.
+5. `dart run tool/embed_queries.dart`.
+6. `lib/src/languages.dart`: a `LanguageSpec` row (id, extensions,
+   `scopeSeparator`, shared query keys if any).
+7. `test/<id>_test.dart` with a fixture covering every construct; add the
+   fixture to `test/robustness_test.dart`; update `THIRD_PARTY.md`.
+8. `dart analyze`, `dart format .`, `dart test`.

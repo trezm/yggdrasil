@@ -43,9 +43,12 @@ void main(List<String> args) async {
         thirdPartyDir,
       ],
       std: 'c11',
-      // The parser tables dominate the library; -O2 compiles all seven
-      // grammars about twice as fast as -O3 with a negligible difference in
-      // parse speed and a smaller binary.
+      // Measured here (clang 18, all seven grammars in one invocation):
+      // -O0 8 s, -Os 17 s, -O2 18 s, -O3 19 s, library 6.4-6.7 MB at every
+      // level because the parse tables dominate. -O2 is what the grammars'
+      // own bindings use; -O3 buys nothing for table-driven lexers, and -O0
+      // parses and queries a 6,000-line file 3.4x slower (169 vs 49 ms) to
+      // save ten seconds once.
       optimizationLevel: OptimizationLevel.o2,
       defines: {
         // Same feature macros as tree-sitter's own Makefile: without them
