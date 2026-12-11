@@ -415,7 +415,11 @@ final class _Grading {
         ? (file?.originalName(last) ?? last)
         : last;
     // Row 19.
-    if (named == innermost) return CallGrade.strong;
+    if (named == innermost) {
+      return segments.length > 1 || _importedTypeLivesThere(first)
+          ? CallGrade.strong
+          : _rejected;
+    }
     // Row 20.
     if (imports.isNotEmpty) {
       final grade = _moduleCall(segments, imports, constructor: false);
@@ -428,7 +432,9 @@ final class _Grading {
       return CallGrade.strong;
     }
     // Row 22.
-    if (method && last == target.qualifier) return CallGrade.plausible;
+    if (method && last == target.qualifier) {
+      return universalTraits.contains(last) ? _rejected : CallGrade.weak;
+    }
     // Row 23.
     if (call.viaPath || startsUpperCase(named)) return _rejected;
     // Rows 25-28.
@@ -462,13 +468,16 @@ final class _Grading {
     for (final i in imports) {
       final original = i.original;
       if (original == null) {
-        // The receiver names a module: no method is reached through it
-        // except by row 19.
-        grades.add(
-          method && !constructor
-              ? _rejected
-              : _gradeModule(extendModule(language, i.source, rest), name),
-        );
+        if (!method || constructor) {
+          grades.add(
+            _gradeModule(extendModule(language, i.source, rest), name),
+          );
+        } else if (!jsLanguages.contains(language)) {
+          // A module is not a value of some type: no method is reached
+          // through it except by row 19. In JS/TS the module object may be
+          // one (`module.exports = app`), so the call falls through.
+          grades.add(_rejected);
+        }
       } else if (memberModuleLanguages.contains(language) &&
           (!method || constructor)) {
         final module = extendModule(language, i.source, [original, ...rest]);
@@ -561,7 +570,9 @@ final class _Grading {
     if (!_typeLivesThere(qualifier)) return _rejected;
     final CallGrade grade;
     if (innermost == ty) {
-      grade = CallGrade.strong; // Row 25.
+      // Row 25.
+      if (qualifier == null && !_importedTypeLivesThere(full)) return _rejected;
+      grade = CallGrade.strong;
     } else if (types.supertypesOf(ty).contains(innermost) ||
         declared.skip(1).map(_simple).contains(innermost)) {
       grade = CallGrade.plausible; // Row 26.
@@ -600,6 +611,20 @@ final class _Grading {
           dirOf(targetPath).split('/').contains(last);
     }
     return true;
+  }
+
+  /// "Where a type comes from" for a type [name] that the caller's file
+  /// imports by name (a member import): the candidate, whose own type has
+  /// that name, must be in a file that matches the import, exactly or near.
+  /// True when [name] is not imported that way.
+  bool _importedTypeLivesThere(String name) {
+    if (scope.isLocal(name)) return true;
+    final imports = [
+      for (final i in file?.importsNamed(name) ?? const <ImportRef>[])
+        if (i.original != null) i,
+    ];
+    return imports.isEmpty ||
+        imports.any((i) => _match(i.source) != ImportMatch.none);
   }
 
   /// Whether the nearest definer of the call's name, going up from [start],

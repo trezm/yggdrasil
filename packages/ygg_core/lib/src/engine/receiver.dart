@@ -40,7 +40,8 @@ PreparedReceiver prepareReceiver(String receiver) {
   while (true) {
     r = r.trim();
     if (r.startsWith('&') || r.startsWith('*')) {
-      r = r.substring(1);
+      // Receivers come without whitespace: `&mut self` arrives as `&mutself`.
+      r = r.substring(1).replaceFirst(RegExp(r'^\s*mut(?=[\s\w])'), '');
     } else if (_leadingWord.firstMatch(r) case final m?) {
       isNew = isNew || m[1] == 'new';
       r = r.substring(m.end);
@@ -198,6 +199,39 @@ const protocolMethods = {
   'toJson',
   'toJSON',
   'fromJson',
+};
+
+/// Universal traits: so many unrelated types implement them that a
+/// trait-qualified call `Tr::f(x)` says nothing about the target (row 22).
+const universalTraits = {
+  'Default',
+  'Clone',
+  'Copy',
+  'From',
+  'Into',
+  'TryFrom',
+  'TryInto',
+  'ToString',
+  'Display',
+  'Debug',
+  'Iterator',
+  'IntoIterator',
+  'PartialEq',
+  'Eq',
+  'PartialOrd',
+  'Ord',
+  'Hash',
+  'AsRef',
+  'AsMut',
+  'Deref',
+  'DerefMut',
+  'Drop',
+  'FromStr',
+  'Future',
+  'Send',
+  'Sync',
+  'Serialize',
+  'Deserialize',
 };
 
 final _word = RegExp(r'[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+');

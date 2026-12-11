@@ -189,7 +189,7 @@ Each candidate is graded by the first row that applies:
 | 19 | `X.f()` / `X::f()` / `m::f()` where the last segment equals `T`'s innermost scope name (a type, an inline module, or a JS object such as `app.init = function`) | any | strong |
 | 20 | `m.f()` / `m::f()` where the receiver's first segment is an import of `P`'s file (and not a parameter or local of `P`): the receiver names the module `source` + remaining segments | free function whose file matches that module: exact / near / not at all | strong / plausible / rejected |
 | 21 | `m.f()` / `m::f()` where the last segment equals a module name of `T`'s file, and the receiver can be a module without being imported: reached by path in languages with a path syntax (Rust, C++); in Dart and languages without import records, not a parameter or local of `P`. Never in Go, Python and JS/TS, where a module is only reachable through an import | free function | strong |
-| 22 | `Tr::f(x)` where the last segment equals `T`'s qualifier (trait-qualified call) | method | plausible |
+| 22 | `Tr::f(x)` where the last segment equals `T`'s qualifier (trait-qualified call; which implementation runs depends on the type of `x`) | method: `Tr` is a universal trait (`Default`, `Clone`, `From`, `Into`, `Display`, `Iterator`, …) / any other trait | rejected / weak |
 | 23 | any other receiver that **names a type or namespace**: reached through a path (`mem::swap()`, `Vec::new()`), or its last segment starts with an upper-case letter (`Foo.f()`) | any | rejected |
 | 24 | a literal receiver (`"x".f()`, `[1, 2].f()`, `1.f()`) | any | rejected |
 | 25 | **typed receiver**: a single identifier `x` bound with declared types `Ty, A, B…` (`x: Ty<A, B>`), or a constructed receiver of type `Ty` | method whose innermost scope is `Ty` | strong |
@@ -205,9 +205,14 @@ Rows 14–18 and 25–31 never match a method without a scope (a member of an
 anonymous object literal): nothing names the object it belongs to.
 
 **Where a type comes from.** Type names are compared by their simple name,
-but a typed receiver also says where its type lives, and a candidate in the
-wrong place is rejected whatever rows 25–27 say:
+but the caller's file also says where a type lives, and a candidate in the
+wrong place is rejected whatever rows 19 and 25–27 say:
 
+- a type name that `P`'s file imports by name (`from werkzeug.wrappers import
+  Response`, `import {ZodType} from './types'`, `use crate::app::App`) is the
+  type of that module: a candidate whose own type has that name — row 19
+  (`Response.f()`) and row 25 (`x: Response`) — must be in a file that matches
+  the import (exact or near). A same-named type elsewhere is a different type;
 - a type written with a qualifier that is an import of `P`'s file (`fs
   http.FileSystem`, `x: mod.Type`) must match that import (exact or near);
 - in Go an unqualified type is a type of `P`'s own package, so the candidate

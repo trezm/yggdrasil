@@ -2,53 +2,7 @@ import 'package:test/test.dart';
 import 'package:ygg_core/ygg_core.dart';
 
 import 'support/fixtures.dart';
-
-/// A callable block; a non-empty [scope] makes it a method unless [kind]
-/// says otherwise.
-ChangeBlock fn(
-  String path,
-  String name, {
-  List<String> scope = const [],
-  SymbolKind? kind,
-  String? qualifier,
-  String? language = 'rust',
-  bool isTest = false,
-}) => ChangeBlock(
-  id: '$path#${[...scope, name].join('.')}${qualifier == null ? '' : '@$qualifier'}',
-  kind: BlockKind.callable,
-  changeType: ChangeType.modified,
-  path: path,
-  name: name,
-  qualifiedName: [...scope, name].join('.'),
-  symbolKind: kind ?? (scope.isEmpty ? SymbolKind.function : SymbolKind.method),
-  scope: scope,
-  qualifier: qualifier,
-  headSpan: const LineSpan(1, 2),
-  language: language,
-  isTest: isTest,
-);
-
-ChangeBlock method(
-  String path,
-  String type,
-  String name, {
-  String? qualifier,
-  String? language = 'rust',
-}) => fn(path, name, scope: [type], qualifier: qualifier, language: language);
-
-CallRef call(String name, [String? receiver, bool viaPath = false]) => CallRef(
-  name: name,
-  receiver: receiver,
-  viaPath: viaPath,
-  line: 1,
-  column: 0,
-  endColumn: 1,
-);
-
-CallRef path(String name, String receiver) => call(name, receiver, true);
-
-LocalBinding bind(String name, [List<String> types = const []]) =>
-    LocalBinding(name: name, line: 1, types: types);
+import 'support/resolution.dart';
 
 void main() {
   // A Rust method `Server::caller` in src/a.rs.
@@ -104,6 +58,7 @@ void main() {
         kind: SymbolKind.constructor,
         language: 'python',
       );
+      // Bare: graded as a bare call of `Foo` defined where the type is.
       expect(
         grade(call('Foo'), init('m/a.py', 'Foo'), from: py),
         CallGrade.strong,
@@ -112,13 +67,63 @@ void main() {
         grade(call('Foo'), init('m/b.py', 'Foo'), from: py),
         CallGrade.plausible,
       );
+      final imported = CallerScope(
+        file: CallerFile(
+          path: 'm/a.py',
+          language: 'python',
+          imports: [
+            imp('Foo', '.models', original: 'Foo'),
+            imp('models', '.', original: 'models'),
+          ],
+        ),
+      );
       expect(
-        grade(call('Foo', 'models'), init('m/models.py', 'Foo'), from: py),
+        grade(
+          call('Foo'),
+          init('m/models.py', 'Foo'),
+          from: py,
+          scope: imported,
+        ),
         CallGrade.strong,
       );
       expect(
-        grade(call('Foo', 'other'), init('m/models.py', 'Foo'), from: py),
-        CallGrade.plausible,
+        grade(
+          call('Foo'),
+          init('x/other.py', 'Foo'),
+          from: py,
+          scope: imported,
+        ),
+        CallGrade.rejected,
+      );
+      // Through a module: row 20 in Python, which has no row 21.
+      expect(
+        grade(
+          call('Foo', 'models'),
+          init('m/models.py', 'Foo'),
+          from: py,
+          scope: imported,
+        ),
+        CallGrade.strong,
+      );
+      expect(
+        grade(call('Foo', 'models'), init('m/models.py', 'Foo'), from: py),
+        CallGrade.rejected,
+      );
+      // Row 21 where a module can be reached without an import.
+      final dart = fn('lib/a.dart', 'caller', language: 'dart');
+      expect(
+        grade(
+          call('Foo', 'models'),
+          fn(
+            'lib/models.dart',
+            'Foo',
+            scope: ['Foo'],
+            kind: SymbolKind.constructor,
+            language: 'dart',
+          ),
+          from: dart,
+        ),
+        CallGrade.strong,
       );
       // Only constructors of that type.
       expect(
@@ -340,25 +345,35 @@ void main() {
     });
 
     test('21: module name of a free function, when it can be a module', () {
-      final js = fn('lib/a.js', 'caller', language: 'javascript');
+      // Dart and languages without import records: unless it is a local.
+      final dart = fn('lib/a.dart', 'caller', language: 'dart');
       expect(
-        grade(call('get', 'util'), fn('web/util/index.ts', 'get'), from: js),
+        grade(call('get', 'util'), fn('lib/util.dart', 'get'), from: dart),
         CallGrade.strong,
       );
+      final toy = fn('lib/a.toy', 'caller', language: 'toy');
       expect(
-        grade(call('Get', 'http'), fn('pkg/http/client.go', 'Get'), from: js),
+        grade(call('get', 'util'), fn('web/util/index.toy', 'get'), from: toy),
         CallGrade.strong,
       );
-      // A parameter named like the module is a value.
       expect(
         grade(
           call('get', 'util'),
-          fn('web/util/index.ts', 'get'),
-          from: js,
+          fn('web/util/index.toy', 'get'),
+          from: toy,
           scope: CallerScope(locals: [bind('util')]),
         ),
         CallGrade.rejected,
       );
+      // Never in Go, Python and JS/TS: a module needs an import there.
+      for (final language in ['go', 'python', 'javascript', 'typescript']) {
+        final from = fn('lib/a.x', 'caller', language: language);
+        expect(
+          grade(call('get', 'util'), fn('web/util/index.x', 'get'), from: from),
+          CallGrade.rejected,
+          reason: language,
+        );
+      }
       // Rust reaches modules by path only.
       expect(
         grade(path('get', 'util'), fn('src/util.rs', 'get')),
@@ -841,7 +856,31 @@ void main() {
     expect(normalizeReceiver('a::<HashMap<K, V>>::b'), 'a::b');
     expect(normalizeReceiver('Box<dyn Fn() -> u8>'), 'Box');
     expect(normalizeReceiver('a->b'), 'a->b');
-    expect(normalizeReceiver('(a + b)'), '');
+    expect(normalizeReceiver('(a + b)'), 'a+b');
+    // Wrapping parentheses, `new` / `await`, composite literals.
+    expect(normalizeReceiver('(await load())'), 'load');
+    expect(normalizeReceiver('(SecureJSON{Prefix:p,Data:d})'), 'SecureJSON');
+    final constructed = {
+      '(SecureJSON{Prefix:p,Data:d})': 'SecureJSON',
+      'Foo{X:1}': 'Foo',
+      '(&Foo{x})': 'Foo',
+      'render.JSON{Data:d}': 'render.JSON',
+      'new Foo(a)': 'Foo',
+      'new db.Batch()': 'db.Batch',
+      'new Foo': 'Foo',
+      'Foo(a)': 'Foo',
+      'Foo::new(a)': 'Foo',
+      'Foo::<T>::default()': 'Foo',
+      'Foo::new(a)?': 'Foo',
+      'foo(a)': null,
+      'a.b(x)': null,
+      '(await load())': null,
+      '{a:1}': null,
+      'self.client': null,
+    };
+    constructed.forEach(
+      (r, type) => expect(prepareReceiver(r).constructed, type, reason: r),
+    );
     expect(normalizeReceiver('super()'), 'super');
     expect(lastSegment('a?.b'), 'b');
     expect(lastSegment('a->b'), 'b');
@@ -868,10 +907,17 @@ void main() {
       expect(hasNameAffinity('w', 'responseWriter'), isTrue);
       expect(hasNameAffinity('c', 'SecureCookieSession'), isFalse);
       expect(hasNameAffinity('t', 'Engine'), isFalse);
-      expect(hasNameAffinity('ctx', 'AppContext'), isTrue);
+      expect(hasNameAffinity('c', 'BasicContext'), isTrue);
+      expect(hasNameAffinity('hsc', 'HttpServerConfig'), isTrue);
+      expect(hasNameAffinity('ctx', 'Context'), isTrue);
       expect(hasNameAffinity('app_ctx', 'AppContext'), isTrue);
       expect(hasNameAffinity('req', 'Request'), isTrue);
-      expect(hasNameAffinity('server', 'SSLHyperServer'), isTrue);
+      // The receiver must stand for the whole name.
+      expect(hasNameAffinity('ctx', 'AppContext'), isFalse);
+      expect(hasNameAffinity('server', 'SSLHyperServer'), isFalse);
+      expect(hasNameAffinity('request', 'ActixRequest'), isFalse);
+      expect(hasNameAffinity('err', 'SliceValidationError'), isFalse);
+      expect(hasNameAffinity('runner', 'FlaskCliRunner'), isFalse);
       expect(hasNameAffinity('extra', 'OpenAPIApp'), isFalse);
       expect(hasNameAffinity('ctx_app', 'AppContext'), isFalse);
     });
@@ -890,8 +936,9 @@ void main() {
 
     test('affinity still uses digit words', () {
       expect(splitWords('sha256'), ['sha', '256']);
-      expect(hasNameAffinity('utf8', 'Utf8Decoder'), isTrue);
-      expect(hasNameAffinity('sha256', 'Sha256Hasher'), isTrue);
+      expect(hasNameAffinity('utf8_decoder', 'Utf8Decoder'), isTrue);
+      expect(hasNameAffinity('sha256', 'Sha256'), isTrue);
+      expect(hasNameAffinity('sha256', 'Sha256Hasher'), isFalse);
     });
   });
 
@@ -1236,7 +1283,7 @@ end
           FileCalls(
             ownerOf: (_, _) => caller.id,
             head: const FileSymbols(
-              language: 'rust',
+              language: 'javascript',
               defs: [],
               calls: [
                 CallRef(
