@@ -47,7 +47,7 @@ void main() {
       '39:16-19 http → get',
       '39:26-30 http.get("/x") → then',
       '42:17-22 db → Batch',
-      '42:25-31 newdb.Batch() → commit',
+      '42:25-31 new db.Batch() → commit',
       '48:2-7 inner',
     ]);
   });

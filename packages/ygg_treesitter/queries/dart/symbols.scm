@@ -118,6 +118,27 @@
   (type_identifier) @binding.type . (type_arguments) @binding.type . name: (identifier) @binding.name)
 (initialized_variable_definition
   (type_identifier) @binding.type . (type_arguments) @binding.type . (nullable_type) . name: (identifier) @binding.name)
+; `p.Foo x`: an import prefix is a type identifier of its own, kept as `p.Foo`.
+(formal_parameter
+  (type_identifier) @binding.type . (type_identifier) @binding.type . name: (identifier) @binding.name)
+(formal_parameter
+  (type_identifier) @binding.type . (type_identifier) @binding.type . (nullable_type) . name: (identifier) @binding.name)
+(formal_parameter
+  (type_identifier) @binding.type . (type_identifier) @binding.type . (type_arguments) @binding.type
+  . name: (identifier) @binding.name)
+(formal_parameter
+  (type_identifier) @binding.type . (type_identifier) @binding.type . (type_arguments) @binding.type
+  . (nullable_type) . name: (identifier) @binding.name)
+(initialized_variable_definition
+  (type_identifier) @binding.type . (type_identifier) @binding.type . name: (identifier) @binding.name)
+(initialized_variable_definition
+  (type_identifier) @binding.type . (type_identifier) @binding.type . (nullable_type) . name: (identifier) @binding.name)
+(initialized_variable_definition
+  (type_identifier) @binding.type . (type_identifier) @binding.type . (type_arguments) @binding.type
+  . name: (identifier) @binding.name)
+(initialized_variable_definition
+  (type_identifier) @binding.type . (type_identifier) @binding.type . (type_arguments) @binding.type
+  . (nullable_type) . name: (identifier) @binding.name)
 (for_loop_parts name: (identifier) @binding.name)
 (for_loop_parts (type_identifier) @binding.type . name: (identifier) @binding.name)
 (catch_parameters (identifier) @binding.name)
@@ -158,6 +179,23 @@
   . (identifier) @binding.name
   . [(new_expression . (type_identifier) @binding.type) (const_object_expression . (type_identifier) @binding.type)] .)
 
+; `p.Foo(…)` through an import prefix: the type keeps the prefix (`p.Foo`).
+((initialized_variable_definition
+  . [(final_builtin) (inferred_type) (const_builtin)]
+  . name: (identifier) @binding.name
+  . value: (identifier) @binding.type @_prefix
+  . value: (selector (unconditional_assignable_selector (identifier) @_class)) @binding.type
+  . value: (selector (argument_part)) .)
+  (#match? @_prefix "^_?[a-z]")
+  (#match? @_class "^_?[A-Z]"))
+((static_final_declaration
+  . (identifier) @binding.name
+  . (identifier) @binding.type @_prefix
+  . (selector (unconditional_assignable_selector (identifier) @_class)) @binding.type
+  . (selector (argument_part)) .)
+  (#match? @_prefix "^_?[a-z]")
+  (#match? @_class "^_?[A-Z]"))
+
 ; Type parameters, with the declaration that declares them: a function's
 ; signature and its sibling body together.
 (_ type_parameters: (type_parameters (type_parameter . (type_identifier) @type_parameter.name))) @type_parameter.owner
@@ -167,3 +205,9 @@
   (function_signature (type_parameters (type_parameter . (type_identifier) @type_parameter.name)))) @type_parameter.owner
   . (function_body) @type_parameter.owner)
 (function_signature (type_parameters (type_parameter . (type_identifier) @type_parameter.name))) @type_parameter.owner
+
+; Imports with a prefix (`import 'package:p/x.dart' as x;`); imports without
+; one bind no name.
+(import_specification
+  [(configurable_uri (uri (string_literal) @import.source)) (uri (string_literal) @import.source)]
+  (identifier) @import.name)

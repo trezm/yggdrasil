@@ -62,27 +62,31 @@
 ; Test suites and cases at statement level: `describe("name", () => {…})` is
 ; a module named by the string (its cases get it as scope), `it("name", …)` a
 ; function, hooks functions named after the hook. Also `describe.skip(…)`,
-; `it.only(…)` and `test.each(…)(…)`.
+; `it.only(…)` and `test.each(…)(…)`. `@definition.test` joins their
+; qualified names with ` › `; the framework call itself is not a call
+; (`@call.excluded`), the calls inside the callback are.
 ((expression_statement
   (call_expression
     function: [
-      (identifier) @_test
-      (member_expression object: (identifier) @_test)
-      (call_expression function: (member_expression object: (identifier) @_test))]
-    arguments: (arguments . [(string) (template_string)] @definition.name [(arrow_function) (function_expression) (generator_function)])))
+      (identifier) @_test @call.excluded
+      (member_expression object: (identifier) @_test property: (_) @call.excluded)
+      (call_expression
+        function: (member_expression object: (identifier) @_test property: (_) @call.excluded))]
+    arguments: (arguments . [(string) (template_string)] @definition.name [(arrow_function) (function_expression) (generator_function)])) @definition.test)
   (#any-of? @_test "describe" "context" "suite" "fdescribe" "xdescribe" "xcontext")) @definition.module
 ((expression_statement
   (call_expression
     function: [
-      (identifier) @_test
-      (member_expression object: (identifier) @_test)
-      (call_expression function: (member_expression object: (identifier) @_test))]
-    arguments: (arguments . [(string) (template_string)] @definition.name [(arrow_function) (function_expression) (generator_function)])))
+      (identifier) @_test @call.excluded
+      (member_expression object: (identifier) @_test property: (_) @call.excluded)
+      (call_expression
+        function: (member_expression object: (identifier) @_test property: (_) @call.excluded))]
+    arguments: (arguments . [(string) (template_string)] @definition.name [(arrow_function) (function_expression) (generator_function)])) @definition.test)
   (#any-of? @_test "it" "test" "specify" "bench" "fit" "xit" "xtest")) @definition.function
 ((expression_statement
   (call_expression
-    function: (identifier) @definition.name
-    arguments: (arguments . [(arrow_function) (function_expression) (generator_function)])))
+    function: (identifier) @definition.name @call.excluded
+    arguments: (arguments . [(arrow_function) (function_expression) (generator_function)])) @definition.test)
   (#any-of? @definition.name "beforeEach" "afterEach" "beforeAll" "afterAll" "before" "after")) @definition.function
 
 ; Object-literal methods belong to the object: kind method (no scope).
@@ -234,8 +238,41 @@
 (catch_clause parameter: (identifier) @binding.name)
 (formal_parameters (identifier) @binding.name)
 
-; `new Foo(…)` and `new m.Foo(…)` name the type of the declarator.
+; `new Foo(…)` and `new m.Foo(…)` (as `m.Foo`) name the type of the declarator.
 (variable_declarator
   name: (identifier) @binding.name
-  value: (new_expression
-    constructor: [(identifier) @binding.type (member_expression property: (property_identifier) @binding.type)]))
+  value: (new_expression constructor: [(identifier) (member_expression)] @binding.type))
+
+; Imports: ES modules and CommonJS `require`.
+(import_statement
+  (import_clause
+    (named_imports (import_specifier name: (_) @import.name @import.original !alias)))
+  source: (string (string_fragment) @import.source))
+(import_statement
+  (import_clause
+    (named_imports (import_specifier name: (_) @import.original alias: (_) @import.name)))
+  source: (string (string_fragment) @import.source))
+(import_statement
+  (import_clause (identifier) @import.name.default)
+  source: (string (string_fragment) @import.source))
+(import_statement
+  (import_clause (namespace_import (identifier) @import.name))
+  source: (string (string_fragment) @import.source))
+((variable_declarator
+  name: (identifier) @import.name
+  value: (call_expression
+    function: (identifier) @_require
+    arguments: (arguments . (string (string_fragment) @import.source) .)))
+  (#eq? @_require "require"))
+((variable_declarator
+  name: (object_pattern (shorthand_property_identifier_pattern) @import.name @import.original)
+  value: (call_expression
+    function: (identifier) @_require
+    arguments: (arguments . (string (string_fragment) @import.source) .)))
+  (#eq? @_require "require"))
+((variable_declarator
+  name: (object_pattern (pair_pattern key: (_) @import.original value: (identifier) @import.name))
+  value: (call_expression
+    function: (identifier) @_require
+    arguments: (arguments . (string (string_fragment) @import.source) .)))
+  (#eq? @_require "require"))

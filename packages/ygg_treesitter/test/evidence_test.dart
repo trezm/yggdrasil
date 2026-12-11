@@ -40,7 +40,7 @@ void main() {
         '4 y',
         '5 server: Server',
         '6 bytes: Vec, u8',
-        '7 point: Point',
+        '7 point: geo.Point',
         '8 built',
         '9 shared: Arc, Mutex, State',
         '10 boxed: Box, Handler',
@@ -51,7 +51,7 @@ void main() {
         '14 a',
         '14 b: u32',
         '26 key',
-        '26 fmt: Formatter',
+        '26 fmt: fmt.Formatter',
         '29 REGISTRY: Mutex, Registry',
       ]);
     });
@@ -110,14 +110,14 @@ void main() {
     test('bindings', () {
       expect(describeBindings(symbols), [
         '3 registry',
-        '4 handler: Handler',
+        '4 handler: mod.Handler',
         '8 request',
         '8 timeout: int',
         '8 args',
         '8 client: Optional, Client',
         '8 kw',
         '9 session: Session',
-        '10 parser: Parser',
+        '10 parser: mod.Parser',
         '11 result',
         '12 first',
         '12 second',
@@ -181,15 +181,15 @@ void main() {
       expect(describeBindings(symbols), [
         '17 defaultEngine: Engine',
         '19 c: Context',
-        '19 w: ResponseWriter',
-        '19 r: Request',
+        '19 w: http.ResponseWriter',
+        '19 r: http.Request',
         '19 done',
         '20 count',
         '21 server: Server',
         '22 plain: Server',
         '23 fresh: Buffer',
         '24 made: Writer',
-        '25 remote: Client',
+        '25 remote: pkg.Client',
         '26 a: int',
         '26 b: int',
         '27 ctx: Context',
@@ -202,7 +202,7 @@ void main() {
         '33 value',
         '37 input',
         '37 keys',
-        '37 thing: Thing',
+        '37 thing: pkg.Thing',
         '39 b: Box',
         '39 key',
         '39 other: Other',
@@ -258,7 +258,7 @@ void main() {
         '2 retries',
         '2 rest',
         '3 client: Client',
-        '4 remote: Remote',
+        '4 remote: api.Remote',
         '5 pending: Request',
         '6 entry',
         '7 error',
@@ -322,7 +322,7 @@ void main() {
         '2 retries',
         '2 rest',
         '3 client: Client',
-        '4 remote: Remote',
+        '4 remote: api.Remote',
         '5 pending: Request',
         '6 entry',
         '7 error',
@@ -378,11 +378,11 @@ void main() {
         'L18 type Child @18',
         'L19 type Other @19',
         'L21-28 module GET /users @21',
-        'L22 function GET /users.beforeEach @22',
-        "L23 function GET /users.can't fail @23",
-        r'L24 function GET /users.handles ${kind} @24',
-        'L25-27 module GET /users.nested @25',
-        'L26 function GET /users.nested.case %s @26',
+        'L22 function GET /users › beforeEach @22',
+        "L23 function GET /users › can't fail @23",
+        r'L24 function GET /users › handles ${kind} @24',
+        'L25-27 module GET /users › nested @25',
+        'L26 function GET /users › nested › case %s @26',
         'L30-35 function run @30',
       ]);
     });
@@ -425,12 +425,6 @@ void main() {
         '8:18-28 forwardRef',
         '9:0-12 defineGetter',
         '16:0-4 send',
-        '21:0-8 describe',
-        '22:2-12 beforeEach',
-        '23:2-4 it',
-        '24:5-9 it → only',
-        '25:11-15 describe → skip',
-        '26:9-13 test → each',
         '31:21-27 Client',
       ]);
     });
@@ -508,10 +502,16 @@ void main() {
     expect(simpleTypeNames('*Context'), ['Context']);
     expect(simpleTypeNames('Arc<Mutex<Foo>>'), ['Arc', 'Mutex', 'Foo']);
     expect(simpleTypeNames('Box<dyn Tr>'), ['Box', 'Tr']);
-    expect(simpleTypeNames("&'a mut fmt::Formatter<'_>"), ['Formatter']);
+    expect(simpleTypeNames("&'a mut fmt::Formatter<'_>"), ['fmt.Formatter']);
     expect(simpleTypeNames('Optional[Foo]'), ['Optional', 'Foo']);
     expect(simpleTypeNames('list[Foo]'), ['list', 'Foo']);
-    expect(simpleTypeNames('http.ResponseWriter'), ['ResponseWriter']);
+    expect(simpleTypeNames('http.ResponseWriter'), ['http.ResponseWriter']);
+    expect(simpleTypeNames('crate::app::App'), ['crate.app.App']);
+    expect(simpleTypeNames('Arc<std::sync::Mutex<Foo>>'), [
+      'Arc',
+      'std.sync.Mutex',
+      'Foo',
+    ]);
     expect(simpleTypeNames('Vec::<u8>'), ['Vec', 'u8']);
     expect(simpleTypeNames(': Request<T>'), ['Request', 'T']);
     expect(simpleTypeNames('impl Iterator<Item = Foo>'), [

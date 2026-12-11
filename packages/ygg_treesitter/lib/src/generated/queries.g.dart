@@ -412,6 +412,27 @@ const queries = <String, String>{
   (type_identifier) @binding.type . (type_arguments) @binding.type . name: (identifier) @binding.name)
 (initialized_variable_definition
   (type_identifier) @binding.type . (type_arguments) @binding.type . (nullable_type) . name: (identifier) @binding.name)
+; `p.Foo x`: an import prefix is a type identifier of its own, kept as `p.Foo`.
+(formal_parameter
+  (type_identifier) @binding.type . (type_identifier) @binding.type . name: (identifier) @binding.name)
+(formal_parameter
+  (type_identifier) @binding.type . (type_identifier) @binding.type . (nullable_type) . name: (identifier) @binding.name)
+(formal_parameter
+  (type_identifier) @binding.type . (type_identifier) @binding.type . (type_arguments) @binding.type
+  . name: (identifier) @binding.name)
+(formal_parameter
+  (type_identifier) @binding.type . (type_identifier) @binding.type . (type_arguments) @binding.type
+  . (nullable_type) . name: (identifier) @binding.name)
+(initialized_variable_definition
+  (type_identifier) @binding.type . (type_identifier) @binding.type . name: (identifier) @binding.name)
+(initialized_variable_definition
+  (type_identifier) @binding.type . (type_identifier) @binding.type . (nullable_type) . name: (identifier) @binding.name)
+(initialized_variable_definition
+  (type_identifier) @binding.type . (type_identifier) @binding.type . (type_arguments) @binding.type
+  . name: (identifier) @binding.name)
+(initialized_variable_definition
+  (type_identifier) @binding.type . (type_identifier) @binding.type . (type_arguments) @binding.type
+  . (nullable_type) . name: (identifier) @binding.name)
 (for_loop_parts name: (identifier) @binding.name)
 (for_loop_parts (type_identifier) @binding.type . name: (identifier) @binding.name)
 (catch_parameters (identifier) @binding.name)
@@ -452,6 +473,23 @@ const queries = <String, String>{
   . (identifier) @binding.name
   . [(new_expression . (type_identifier) @binding.type) (const_object_expression . (type_identifier) @binding.type)] .)
 
+; `p.Foo(…)` through an import prefix: the type keeps the prefix (`p.Foo`).
+((initialized_variable_definition
+  . [(final_builtin) (inferred_type) (const_builtin)]
+  . name: (identifier) @binding.name
+  . value: (identifier) @binding.type @_prefix
+  . value: (selector (unconditional_assignable_selector (identifier) @_class)) @binding.type
+  . value: (selector (argument_part)) .)
+  (#match? @_prefix "^_?[a-z]")
+  (#match? @_class "^_?[A-Z]"))
+((static_final_declaration
+  . (identifier) @binding.name
+  . (identifier) @binding.type @_prefix
+  . (selector (unconditional_assignable_selector (identifier) @_class)) @binding.type
+  . (selector (argument_part)) .)
+  (#match? @_prefix "^_?[a-z]")
+  (#match? @_class "^_?[A-Z]"))
+
 ; Type parameters, with the declaration that declares them: a function's
 ; signature and its sibling body together.
 (_ type_parameters: (type_parameters (type_parameter . (type_identifier) @type_parameter.name))) @type_parameter.owner
@@ -461,6 +499,12 @@ const queries = <String, String>{
   (function_signature (type_parameters (type_parameter . (type_identifier) @type_parameter.name)))) @type_parameter.owner
   . (function_body) @type_parameter.owner)
 (function_signature (type_parameters (type_parameter . (type_identifier) @type_parameter.name))) @type_parameter.owner
+
+; Imports with a prefix (`import 'package:p/x.dart' as x;`); imports without
+; one bind no name.
+(import_specification
+  [(configurable_uri (uri (string_literal) @import.source)) (uri (string_literal) @import.source)]
+  (identifier) @import.name)
 ''',
   'go/highlights.scm': r'''
 ; Syntax highlighting query for go.
@@ -603,12 +647,15 @@ const queries = <String, String>{
 ; Leading lines: comments (doc comments) above a definition.
 (comment) @leading
 
-(function_declaration name: (identifier) @definition.name) @definition.function
+; The blank identifier `_` defines nothing: `func _()`, `var _ I = (*T)(nil)`.
+((function_declaration name: (identifier) @definition.name) @definition.function
+  (#not-eq? @definition.name "_"))
 
 ; Methods are declared outside their type: the receiver type is the scope.
-(method_declaration
+((method_declaration
   receiver: (parameter_list (parameter_declaration type: (_) @definition.scope))
   name: (field_identifier) @definition.name) @definition.method
+  (#not-eq? @definition.name "_"))
 
 (type_spec name: (type_identifier) @definition.name) @definition.type
 (type_spec name: (type_identifier) @definition.name type: (interface_type)) @definition.interface
@@ -618,12 +665,16 @@ const queries = <String, String>{
 
 ; Interface methods (become methods of the interface) and struct fields.
 (method_elem name: (field_identifier) @definition.name) @definition.function
-(field_declaration name: (field_identifier) @definition.name) @definition.field
+((field_declaration name: (field_identifier) @definition.name) @definition.field
+  (#not-eq? @definition.name "_"))
 
 ; Package-level constants and variables.
-(source_file (const_declaration (const_spec name: (identifier) @definition.name) @definition.constant))
-(source_file (var_declaration (var_spec name: (identifier) @definition.name) @definition.variable))
-(source_file (var_declaration (var_spec_list (var_spec name: (identifier) @definition.name) @definition.variable)))
+((source_file (const_declaration (const_spec name: (identifier) @definition.name) @definition.constant))
+  (#not-eq? @definition.name "_"))
+((source_file (var_declaration (var_spec name: (identifier) @definition.name) @definition.variable))
+  (#not-eq? @definition.name "_"))
+((source_file (var_declaration (var_spec_list (var_spec name: (identifier) @definition.name) @definition.variable)))
+  (#not-eq? @definition.name "_"))
 
 ; Calls: `f()`, `x.f()`, and generic instantiations `f[T]()`, `x.F[T]()`
 ; (which the grammar parses as index or conversion expressions).
@@ -653,14 +704,15 @@ const queries = <String, String>{
 (parameter_declaration name: (identifier) @binding.name type: (_) @binding.type)
 (variadic_parameter_declaration name: (identifier) @binding.name type: (_) @binding.type)
 (short_var_declaration left: (expression_list (identifier) @binding.name))
-(var_spec name: (identifier) @binding.name)
-(var_spec name: (identifier) @binding.name type: (_) @binding.type)
+((var_spec name: (identifier) @binding.name) (#not-eq? @binding.name "_"))
+((var_spec name: (identifier) @binding.name type: (_) @binding.type) (#not-eq? @binding.name "_"))
 (const_spec name: (identifier) @binding.name)
 (range_clause left: (expression_list (identifier) @binding.name))
 (type_switch_statement alias: (expression_list (identifier) @binding.name))
 
 ; Types evident from a single initialiser: `Foo{}`, `&Foo{}`, `new(Foo)`,
-; `NewFoo(…)`, `pkg.NewFoo(…)` (`@binding.type.factory` drops the `New`).
+; `NewFoo(…)`, `pkg.NewFoo(…)` (`@binding.type.factory` drops the `New` and
+; keeps the package: `pkg.Foo`).
 (short_var_declaration
   left: (expression_list . (identifier) @binding.name .)
   right: (expression_list .
@@ -698,18 +750,18 @@ const queries = <String, String>{
   right: (expression_list .
     (call_expression
       function: [
-        (identifier) @binding.type.factory
-        (selector_expression field: (field_identifier) @binding.type.factory)]) .))
-  (#match? @binding.type.factory "^New[A-Z]"))
+        (identifier) @binding.type.factory @_factory
+        (selector_expression field: (field_identifier) @_factory) @binding.type.factory]) .))
+  (#match? @_factory "^New[A-Z]"))
 ((var_spec
   name: (identifier) @binding.name
   !type
   value: (expression_list .
     (call_expression
       function: [
-        (identifier) @binding.type.factory
-        (selector_expression field: (field_identifier) @binding.type.factory)]) .))
-  (#match? @binding.type.factory "^New[A-Z]"))
+        (identifier) @binding.type.factory @_factory
+        (selector_expression field: (field_identifier) @_factory) @binding.type.factory]) .))
+  (#match? @_factory "^New[A-Z]"))
 
 ; Type parameters, with the declaration that declares them; a method's
 ; receiver `Box[T]` declares `T` for the method.
@@ -723,6 +775,13 @@ const queries = <String, String>{
         (generic_type type_arguments: (type_arguments (type_elem (type_identifier) @type_parameter.name)))
         (pointer_type
           (generic_type type_arguments: (type_arguments (type_elem (type_identifier) @type_parameter.name))))]))) @type_parameter.owner
+
+; The package clause, and imports: named, dot (wildcard) and plain ones,
+; whose name derives from the path; `import _ "x"` binds nothing.
+(package_clause (package_identifier) @package)
+(import_spec name: (package_identifier) @import.name path: (_) @import.source)
+(import_spec name: (dot) @import.wildcard path: (_) @import.source)
+(import_spec !name path: (_) @import.source)
 ''',
   'javascript/highlights.scm': r'''
 ; Syntax highlighting query for javascript.
@@ -1022,27 +1081,31 @@ const queries = <String, String>{
 ; Test suites and cases at statement level: `describe("name", () => {…})` is
 ; a module named by the string (its cases get it as scope), `it("name", …)` a
 ; function, hooks functions named after the hook. Also `describe.skip(…)`,
-; `it.only(…)` and `test.each(…)(…)`.
+; `it.only(…)` and `test.each(…)(…)`. `@definition.test` joins their
+; qualified names with ` › `; the framework call itself is not a call
+; (`@call.excluded`), the calls inside the callback are.
 ((expression_statement
   (call_expression
     function: [
-      (identifier) @_test
-      (member_expression object: (identifier) @_test)
-      (call_expression function: (member_expression object: (identifier) @_test))]
-    arguments: (arguments . [(string) (template_string)] @definition.name [(arrow_function) (function_expression) (generator_function)])))
+      (identifier) @_test @call.excluded
+      (member_expression object: (identifier) @_test property: (_) @call.excluded)
+      (call_expression
+        function: (member_expression object: (identifier) @_test property: (_) @call.excluded))]
+    arguments: (arguments . [(string) (template_string)] @definition.name [(arrow_function) (function_expression) (generator_function)])) @definition.test)
   (#any-of? @_test "describe" "context" "suite" "fdescribe" "xdescribe" "xcontext")) @definition.module
 ((expression_statement
   (call_expression
     function: [
-      (identifier) @_test
-      (member_expression object: (identifier) @_test)
-      (call_expression function: (member_expression object: (identifier) @_test))]
-    arguments: (arguments . [(string) (template_string)] @definition.name [(arrow_function) (function_expression) (generator_function)])))
+      (identifier) @_test @call.excluded
+      (member_expression object: (identifier) @_test property: (_) @call.excluded)
+      (call_expression
+        function: (member_expression object: (identifier) @_test property: (_) @call.excluded))]
+    arguments: (arguments . [(string) (template_string)] @definition.name [(arrow_function) (function_expression) (generator_function)])) @definition.test)
   (#any-of? @_test "it" "test" "specify" "bench" "fit" "xit" "xtest")) @definition.function
 ((expression_statement
   (call_expression
-    function: (identifier) @definition.name
-    arguments: (arguments . [(arrow_function) (function_expression) (generator_function)])))
+    function: (identifier) @definition.name @call.excluded
+    arguments: (arguments . [(arrow_function) (function_expression) (generator_function)])) @definition.test)
   (#any-of? @definition.name "beforeEach" "afterEach" "beforeAll" "afterAll" "before" "after")) @definition.function
 
 ; Object-literal methods belong to the object: kind method (no scope).
@@ -1194,11 +1257,44 @@ const queries = <String, String>{
 (catch_clause parameter: (identifier) @binding.name)
 (formal_parameters (identifier) @binding.name)
 
-; `new Foo(…)` and `new m.Foo(…)` name the type of the declarator.
+; `new Foo(…)` and `new m.Foo(…)` (as `m.Foo`) name the type of the declarator.
 (variable_declarator
   name: (identifier) @binding.name
-  value: (new_expression
-    constructor: [(identifier) @binding.type (member_expression property: (property_identifier) @binding.type)]))
+  value: (new_expression constructor: [(identifier) (member_expression)] @binding.type))
+
+; Imports: ES modules and CommonJS `require`.
+(import_statement
+  (import_clause
+    (named_imports (import_specifier name: (_) @import.name @import.original !alias)))
+  source: (string (string_fragment) @import.source))
+(import_statement
+  (import_clause
+    (named_imports (import_specifier name: (_) @import.original alias: (_) @import.name)))
+  source: (string (string_fragment) @import.source))
+(import_statement
+  (import_clause (identifier) @import.name.default)
+  source: (string (string_fragment) @import.source))
+(import_statement
+  (import_clause (namespace_import (identifier) @import.name))
+  source: (string (string_fragment) @import.source))
+((variable_declarator
+  name: (identifier) @import.name
+  value: (call_expression
+    function: (identifier) @_require
+    arguments: (arguments . (string (string_fragment) @import.source) .)))
+  (#eq? @_require "require"))
+((variable_declarator
+  name: (object_pattern (shorthand_property_identifier_pattern) @import.name @import.original)
+  value: (call_expression
+    function: (identifier) @_require
+    arguments: (arguments . (string (string_fragment) @import.source) .)))
+  (#eq? @_require "require"))
+((variable_declarator
+  name: (object_pattern (pair_pattern key: (_) @import.original value: (identifier) @import.name))
+  value: (call_expression
+    function: (identifier) @_require
+    arguments: (arguments . (string (string_fragment) @import.source) .)))
+  (#eq? @_require "require"))
 ''',
   'python/highlights.scm': r'''
 ; Syntax highlighting query for python.
@@ -1414,21 +1510,34 @@ const queries = <String, String>{
 (as_pattern_target (identifier) @binding.name)
 (named_expression name: (identifier) @binding.name)
 
-; `x = Foo(…)`, `x = mod.Foo(…)`: an upper-case callee names the type.
+; `x = Foo(…)`, `x = mod.Foo(…)`: an upper-case callee names the type
+; (`mod.Foo`, qualifier kept).
 (assignment
   left: (identifier) @binding.name
   !type
   right: (call
     function: [
-      (identifier) @binding.type
-      (attribute attribute: (identifier) @binding.type)])
-  (#match? @binding.type "^[A-Z]"))
+      (identifier) @binding.type @_class
+      (attribute attribute: (identifier) @_class) @binding.type])
+  (#match? @_class "^[A-Z]"))
 
 ; PEP 695 type parameters, with the definition that declares them.
 (function_definition
   type_parameters: (type_parameter (type (identifier) @type_parameter.name))) @type_parameter.owner
 (class_definition
   type_parameters: (type_parameter (type (identifier) @type_parameter.name))) @type_parameter.owner
+
+; Imports. `import a.b` binds `a`; `import a.b as m` binds `m` to `a.b`;
+; `from m import f [as g]` binds members; `from m import *` is a wildcard.
+(import_statement name: (dotted_name . (identifier) @import.name @import.source))
+(import_statement name: (aliased_import name: (dotted_name) @import.source alias: (identifier) @import.name))
+(import_from_statement
+  module_name: (_) @import.source
+  name: (dotted_name . (identifier) @import.name @import.original .))
+(import_from_statement
+  module_name: (_) @import.source
+  name: (aliased_import name: (dotted_name) @import.original alias: (identifier) @import.name))
+(import_from_statement module_name: (_) @import.source (wildcard_import) @import.wildcard)
 ''',
   'rust/highlights.scm': r'''
 ; Syntax highlighting query for rust.
@@ -1644,41 +1753,61 @@ const queries = <String, String>{
   function: (generic_function
     function: (field_expression value: (_) @call.receiver field: (field_identifier) @call.name)))
 
-; Macro invocations are calls named after the macro.
-(macro_invocation macro: (identifier) @call.name)
+; Macro invocations are calls named after the macro, flagged as macros.
+(macro_invocation macro: (identifier) @call.name) @call.macro
 (macro_invocation
-  macro: (scoped_identifier path: (_) @call.receiver.path name: (identifier) @call.name))
+  macro: (scoped_identifier path: (_) @call.receiver.path name: (identifier) @call.name)) @call.macro
 
 ; Calls inside macro arguments, which tree-sitter leaves as token trees:
 ; `f(…)`, `x.f(…)` and `A::f(…)` in the arguments (receivers and paths of one
 ; segment), up to three token-tree levels deep. `default` is a keyword token
-; there. Macro definitions are not invocations, so `macro_rules!`
-; bodies stay out. `@call.arguments` must directly follow the name and open
-; with `(`.
-(macro_invocation
+; there. `@call.arguments` must directly follow the name and open with `(`;
+; a name after `fn` is a definition, not a call. The tokens of template macros
+; (`quote!` and friends) are generated code, not calls of the enclosing
+; function. Macro definitions are not invocations, so `macro_rules!` bodies
+; stay out.
+((macro_invocation
+  macro: (_) @_macro
   (token_tree [(identifier) "default"] @call.name . (token_tree) @call.arguments))
-(macro_invocation
+  (#not-match? @_macro "(^|::)(quote|quote_spanned|parse_quote|parse_quote_spanned)$"))
+((macro_invocation
+  macro: (_) @_macro
   (token_tree (token_tree [(identifier) "default"] @call.name . (token_tree) @call.arguments)))
-(macro_invocation
+  (#not-match? @_macro "(^|::)(quote|quote_spanned|parse_quote|parse_quote_spanned)$"))
+((macro_invocation
+  macro: (_) @_macro
   (token_tree (token_tree (token_tree [(identifier) "default"] @call.name . (token_tree) @call.arguments))))
-(macro_invocation
+  (#not-match? @_macro "(^|::)(quote|quote_spanned|parse_quote|parse_quote_spanned)$"))
+((macro_invocation
+  macro: (_) @_macro
   (token_tree
     [(identifier) (self)] @call.receiver . "." . [(identifier) "default"] @call.name . (token_tree) @call.arguments))
-(macro_invocation
+  (#not-match? @_macro "(^|::)(quote|quote_spanned|parse_quote|parse_quote_spanned)$"))
+((macro_invocation
+  macro: (_) @_macro
   (token_tree (token_tree
     [(identifier) (self)] @call.receiver . "." . [(identifier) "default"] @call.name . (token_tree) @call.arguments)))
-(macro_invocation
+  (#not-match? @_macro "(^|::)(quote|quote_spanned|parse_quote|parse_quote_spanned)$"))
+((macro_invocation
+  macro: (_) @_macro
   (token_tree (token_tree (token_tree
     [(identifier) (self)] @call.receiver . "." . [(identifier) "default"] @call.name . (token_tree) @call.arguments))))
-(macro_invocation
+  (#not-match? @_macro "(^|::)(quote|quote_spanned|parse_quote|parse_quote_spanned)$"))
+((macro_invocation
+  macro: (_) @_macro
   (token_tree
     [(identifier) (self) (super) (crate)] @call.receiver.path . "::" . [(identifier) "default"] @call.name . (token_tree) @call.arguments))
-(macro_invocation
+  (#not-match? @_macro "(^|::)(quote|quote_spanned|parse_quote|parse_quote_spanned)$"))
+((macro_invocation
+  macro: (_) @_macro
   (token_tree (token_tree
     [(identifier) (self) (super) (crate)] @call.receiver.path . "::" . [(identifier) "default"] @call.name . (token_tree) @call.arguments)))
-(macro_invocation
+  (#not-match? @_macro "(^|::)(quote|quote_spanned|parse_quote|parse_quote_spanned)$"))
+((macro_invocation
+  macro: (_) @_macro
   (token_tree (token_tree (token_tree
     [(identifier) (self) (super) (crate)] @call.receiver.path . "::" . [(identifier) "default"] @call.name . (token_tree) @call.arguments))))
+  (#not-match? @_macro "(^|::)(quote|quote_spanned|parse_quote|parse_quote_spanned)$"))
 
 ; Supertraits: `trait A: B + fmt::Debug`.
 (trait_item
@@ -1722,6 +1851,11 @@ const queries = <String, String>{
 (_
   type_parameters: (type_parameters
     (type_parameter name: (_) @type_parameter.name))) @type_parameter.owner
+
+; Imports: `use` trees (read in Dart, see README.md) and `extern crate`.
+(use_declaration argument: (_) @import.tree)
+(extern_crate_declaration name: (identifier) @import.tree !alias)
+(extern_crate_declaration name: (identifier) @import.tree alias: (identifier) @import.tree)
 ''',
   'tsx/highlights.scm': r'''
 ; Syntax highlighting query for tsx.
@@ -2271,6 +2405,10 @@ const queries = <String, String>{
 ; Signatures in interfaces and classes (overloads), not in type literals.
 (interface_body (method_signature name: (_) @definition.name) @definition.function)
 (class_body (method_signature name: (_) @definition.name) @definition.function)
+; Overload signatures: a same-named implementation directly below absorbs
+; them (`@definition.overload`, see README.md); without one they stay.
+(function_signature name: (identifier) @definition.name) @definition.overload
+(class_body (method_signature name: (_) @definition.name) @definition.overload)
 (abstract_method_signature name: (_) @definition.name) @definition.function
 ((method_definition name: (_) @definition.name) @definition.constructor
   (#eq? @definition.name "constructor"))
@@ -2314,27 +2452,31 @@ const queries = <String, String>{
 ; Test suites and cases at statement level: `describe("name", () => {…})` is
 ; a module named by the string (its cases get it as scope), `it("name", …)` a
 ; function, hooks functions named after the hook. Also `describe.skip(…)`,
-; `it.only(…)` and `test.each(…)(…)`.
+; `it.only(…)` and `test.each(…)(…)`. `@definition.test` joins their
+; qualified names with ` › `; the framework call itself is not a call
+; (`@call.excluded`), the calls inside the callback are.
 ((expression_statement
   (call_expression
     function: [
-      (identifier) @_test
-      (member_expression object: (identifier) @_test)
-      (call_expression function: (member_expression object: (identifier) @_test))]
-    arguments: (arguments . [(string) (template_string)] @definition.name [(arrow_function) (function_expression) (generator_function)])))
+      (identifier) @_test @call.excluded
+      (member_expression object: (identifier) @_test property: (_) @call.excluded)
+      (call_expression
+        function: (member_expression object: (identifier) @_test property: (_) @call.excluded))]
+    arguments: (arguments . [(string) (template_string)] @definition.name [(arrow_function) (function_expression) (generator_function)])) @definition.test)
   (#any-of? @_test "describe" "context" "suite" "fdescribe" "xdescribe" "xcontext")) @definition.module
 ((expression_statement
   (call_expression
     function: [
-      (identifier) @_test
-      (member_expression object: (identifier) @_test)
-      (call_expression function: (member_expression object: (identifier) @_test))]
-    arguments: (arguments . [(string) (template_string)] @definition.name [(arrow_function) (function_expression) (generator_function)])))
+      (identifier) @_test @call.excluded
+      (member_expression object: (identifier) @_test property: (_) @call.excluded)
+      (call_expression
+        function: (member_expression object: (identifier) @_test property: (_) @call.excluded))]
+    arguments: (arguments . [(string) (template_string)] @definition.name [(arrow_function) (function_expression) (generator_function)])) @definition.test)
   (#any-of? @_test "it" "test" "specify" "bench" "fit" "xit" "xtest")) @definition.function
 ((expression_statement
   (call_expression
-    function: (identifier) @definition.name
-    arguments: (arguments . [(arrow_function) (function_expression) (generator_function)])))
+    function: (identifier) @definition.name @call.excluded
+    arguments: (arguments . [(arrow_function) (function_expression) (generator_function)])) @definition.test)
   (#any-of? @definition.name "beforeEach" "afterEach" "beforeAll" "afterAll" "before" "after")) @definition.function
 
 ; Object-literal methods belong to the object: kind method (no scope).
@@ -2509,15 +2651,49 @@ const queries = <String, String>{
 (optional_parameter pattern: (identifier) @binding.name type: (type_annotation) @binding.type)
 (variable_declarator name: (identifier) @binding.name type: (type_annotation) @binding.type)
 
-; `new Foo(…)` and `new m.Foo(…)` name the type of an untyped declarator.
+; `new Foo(…)` and `new m.Foo(…)` (as `m.Foo`) name the type of an untyped declarator.
 (variable_declarator
   name: (identifier) @binding.name
   !type
-  value: (new_expression
-    constructor: [(identifier) @binding.type (member_expression property: (property_identifier) @binding.type)]))
+  value: (new_expression constructor: [(identifier) (member_expression)] @binding.type))
 
 ; Type parameters, with the declaration that declares them.
 (_
   type_parameters: (type_parameters (type_parameter name: (type_identifier) @type_parameter.name))) @type_parameter.owner
+
+; Imports: ES modules and CommonJS `require`.
+(import_statement
+  (import_clause
+    (named_imports (import_specifier name: (_) @import.name @import.original !alias)))
+  source: (string (string_fragment) @import.source))
+(import_statement
+  (import_clause
+    (named_imports (import_specifier name: (_) @import.original alias: (_) @import.name)))
+  source: (string (string_fragment) @import.source))
+(import_statement
+  (import_clause (identifier) @import.name.default)
+  source: (string (string_fragment) @import.source))
+(import_statement
+  (import_clause (namespace_import (identifier) @import.name))
+  source: (string (string_fragment) @import.source))
+((variable_declarator
+  name: (identifier) @import.name
+  value: (call_expression
+    function: (identifier) @_require
+    arguments: (arguments . (string (string_fragment) @import.source) .)))
+  (#eq? @_require "require"))
+((variable_declarator
+  name: (object_pattern (shorthand_property_identifier_pattern) @import.name @import.original)
+  value: (call_expression
+    function: (identifier) @_require
+    arguments: (arguments . (string (string_fragment) @import.source) .)))
+  (#eq? @_require "require"))
+((variable_declarator
+  name: (object_pattern (pair_pattern key: (_) @import.original value: (identifier) @import.name))
+  value: (call_expression
+    function: (identifier) @_require
+    arguments: (arguments . (string (string_fragment) @import.source) .)))
+  (#eq? @_require "require"))
+(import_require_clause (identifier) @import.name source: (string (string_fragment) @import.source))
 ''',
 };

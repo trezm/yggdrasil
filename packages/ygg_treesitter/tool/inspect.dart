@@ -1,4 +1,5 @@
-/// Prints the parse tree, definitions (with supertypes), bindings and calls of a source file — the
+/// Prints the parse tree, package, imports, definitions (with supertypes),
+/// bindings and calls (`!` marks macros) of a source file — the
 /// starting point when writing or debugging a `symbols.scm` query.
 ///
 /// ```
@@ -32,7 +33,17 @@ Future<void> main(List<String> args) async {
   if (args.contains('--tree')) stdout.writeln(_tree(language, source));
 
   final symbols = (await analyzer.symbols(path, source))!;
-  stdout.writeln('language: $language  hasErrors: ${symbols.hasErrors}');
+  stdout.writeln(
+    'language: $language  hasErrors: ${symbols.hasErrors}'
+    '${symbols.package == null ? '' : '  package: ${symbols.package}'}',
+  );
+  stdout.writeln('imports:');
+  for (final import in symbols.imports) {
+    final original = import.original == null ? '' : '  (${import.original})';
+    stdout.writeln(
+      '  L${import.line}  ${import.name} ← ${import.source}$original',
+    );
+  }
   stdout.writeln('definitions:');
   for (final def in symbols.defs) {
     final qualifier = def.qualifier == null ? '' : '  [${def.qualifier}]';
@@ -54,7 +65,8 @@ Future<void> main(List<String> args) async {
     final path = call.viaPath ? ' (path)' : '';
     stdout.writeln(
       '  L${call.line}:${call.column}-${call.endColumn}  '
-      '${call.receiver == null ? '' : '${call.receiver}$path → '}${call.name}',
+      '${call.receiver == null ? '' : '${call.receiver}$path → '}${call.name}'
+      '${call.isMacro ? '!' : ''}',
     );
   }
   analyzer.dispose();

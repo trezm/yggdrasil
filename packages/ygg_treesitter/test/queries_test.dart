@@ -55,6 +55,7 @@ void main() {
       'eq?',
       'not-eq?',
       'match?',
+      'not-match?',
       'any-of?',
       'not-any-of?',
       'is-not?',

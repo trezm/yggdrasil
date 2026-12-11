@@ -43,41 +43,61 @@
   function: (generic_function
     function: (field_expression value: (_) @call.receiver field: (field_identifier) @call.name)))
 
-; Macro invocations are calls named after the macro.
-(macro_invocation macro: (identifier) @call.name)
+; Macro invocations are calls named after the macro, flagged as macros.
+(macro_invocation macro: (identifier) @call.name) @call.macro
 (macro_invocation
-  macro: (scoped_identifier path: (_) @call.receiver.path name: (identifier) @call.name))
+  macro: (scoped_identifier path: (_) @call.receiver.path name: (identifier) @call.name)) @call.macro
 
 ; Calls inside macro arguments, which tree-sitter leaves as token trees:
 ; `f(…)`, `x.f(…)` and `A::f(…)` in the arguments (receivers and paths of one
 ; segment), up to three token-tree levels deep. `default` is a keyword token
-; there. Macro definitions are not invocations, so `macro_rules!`
-; bodies stay out. `@call.arguments` must directly follow the name and open
-; with `(`.
-(macro_invocation
+; there. `@call.arguments` must directly follow the name and open with `(`;
+; a name after `fn` is a definition, not a call. The tokens of template macros
+; (`quote!` and friends) are generated code, not calls of the enclosing
+; function. Macro definitions are not invocations, so `macro_rules!` bodies
+; stay out.
+((macro_invocation
+  macro: (_) @_macro
   (token_tree [(identifier) "default"] @call.name . (token_tree) @call.arguments))
-(macro_invocation
+  (#not-match? @_macro "(^|::)(quote|quote_spanned|parse_quote|parse_quote_spanned)$"))
+((macro_invocation
+  macro: (_) @_macro
   (token_tree (token_tree [(identifier) "default"] @call.name . (token_tree) @call.arguments)))
-(macro_invocation
+  (#not-match? @_macro "(^|::)(quote|quote_spanned|parse_quote|parse_quote_spanned)$"))
+((macro_invocation
+  macro: (_) @_macro
   (token_tree (token_tree (token_tree [(identifier) "default"] @call.name . (token_tree) @call.arguments))))
-(macro_invocation
+  (#not-match? @_macro "(^|::)(quote|quote_spanned|parse_quote|parse_quote_spanned)$"))
+((macro_invocation
+  macro: (_) @_macro
   (token_tree
     [(identifier) (self)] @call.receiver . "." . [(identifier) "default"] @call.name . (token_tree) @call.arguments))
-(macro_invocation
+  (#not-match? @_macro "(^|::)(quote|quote_spanned|parse_quote|parse_quote_spanned)$"))
+((macro_invocation
+  macro: (_) @_macro
   (token_tree (token_tree
     [(identifier) (self)] @call.receiver . "." . [(identifier) "default"] @call.name . (token_tree) @call.arguments)))
-(macro_invocation
+  (#not-match? @_macro "(^|::)(quote|quote_spanned|parse_quote|parse_quote_spanned)$"))
+((macro_invocation
+  macro: (_) @_macro
   (token_tree (token_tree (token_tree
     [(identifier) (self)] @call.receiver . "." . [(identifier) "default"] @call.name . (token_tree) @call.arguments))))
-(macro_invocation
+  (#not-match? @_macro "(^|::)(quote|quote_spanned|parse_quote|parse_quote_spanned)$"))
+((macro_invocation
+  macro: (_) @_macro
   (token_tree
     [(identifier) (self) (super) (crate)] @call.receiver.path . "::" . [(identifier) "default"] @call.name . (token_tree) @call.arguments))
-(macro_invocation
+  (#not-match? @_macro "(^|::)(quote|quote_spanned|parse_quote|parse_quote_spanned)$"))
+((macro_invocation
+  macro: (_) @_macro
   (token_tree (token_tree
     [(identifier) (self) (super) (crate)] @call.receiver.path . "::" . [(identifier) "default"] @call.name . (token_tree) @call.arguments)))
-(macro_invocation
+  (#not-match? @_macro "(^|::)(quote|quote_spanned|parse_quote|parse_quote_spanned)$"))
+((macro_invocation
+  macro: (_) @_macro
   (token_tree (token_tree (token_tree
     [(identifier) (self) (super) (crate)] @call.receiver.path . "::" . [(identifier) "default"] @call.name . (token_tree) @call.arguments))))
+  (#not-match? @_macro "(^|::)(quote|quote_spanned|parse_quote|parse_quote_spanned)$"))
 
 ; Supertraits: `trait A: B + fmt::Debug`.
 (trait_item
@@ -121,3 +141,8 @@
 (_
   type_parameters: (type_parameters
     (type_parameter name: (_) @type_parameter.name))) @type_parameter.owner
+
+; Imports: `use` trees (read in Dart, see README.md) and `extern crate`.
+(use_declaration argument: (_) @import.tree)
+(extern_crate_declaration name: (identifier) @import.tree !alias)
+(extern_crate_declaration name: (identifier) @import.tree alias: (identifier) @import.tree)

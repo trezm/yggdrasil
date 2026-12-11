@@ -7,6 +7,7 @@ library;
 
 import 'package:ygg_core/model.dart';
 
+import 'imports.dart';
 import 'languages.dart';
 import 'query.dart';
 import 'source_text.dart';
@@ -25,6 +26,8 @@ final symbolCaptureNames = {
   'definition.qualifier',
   'definition.extent',
   'definition.supertype',
+  'definition.test',
+  'definition.overload',
   'binding.name',
   'binding.type',
   'binding.type.factory',
@@ -34,6 +37,15 @@ final symbolCaptureNames = {
   'call.receiver',
   'call.receiver.path',
   'call.arguments',
+  'call.macro',
+  'call.excluded',
+  'import.name',
+  'import.name.default',
+  'import.source',
+  'import.original',
+  'import.wildcard',
+  'import.tree',
+  'package',
   for (final kind in definitionKinds.keys) 'definition.$kind',
 };
 
@@ -66,6 +78,9 @@ FileSymbols extractSymbols({
   final leading = <(int, int)>[];
   final bindings = <int, _Binding>{};
   final typeParameters = _TypeParameters();
+  final imports = ImportCollector(source, language.scopeSeparator);
+  final excludedCalls = <int>{};
+  String? package;
 
   for (final match in result.matches) {
     Capture? name;
@@ -87,6 +102,10 @@ FileSymbols extractSymbols({
     final parameterNames = <Capture>[];
     int? ownerStart;
     int? ownerEnd;
+    var isTest = false;
+    var isOverload = false;
+    var isMacro = false;
+    final import = ImportCaptures();
     for (final capture in match.captures) {
       final role = roles[capture.id];
       switch (role.type) {
@@ -141,6 +160,29 @@ FileSymbols extractSymbols({
           if (ownerEnd == null || capture.endByte > ownerEnd) {
             ownerEnd = capture.endByte;
           }
+        case _RoleType.test:
+          isTest = true;
+        case _RoleType.overload:
+          isOverload = true;
+        case _RoleType.callMacro:
+          isMacro = true;
+        case _RoleType.callExcluded:
+          excludedCalls.add(capture.startByte);
+        case _RoleType.importName:
+          import.name = capture;
+        case _RoleType.importDefault:
+          import.name = capture;
+          import.defaultMember = true;
+        case _RoleType.importSource:
+          import.module = capture;
+        case _RoleType.importOriginal:
+          import.original = capture;
+        case _RoleType.importWildcard:
+          import.wildcard = capture;
+        case _RoleType.importTree:
+          import.tree.add(capture);
+        case _RoleType.package:
+          package ??= source.slice(capture.startByte, capture.endByte);
         case _RoleType.helper:
       }
     }
@@ -159,6 +201,8 @@ FileSymbols extractSymbols({
       }
       def.scope ??= scope;
       def.qualifier ??= qualifier;
+      if (isTest) def.isTest = true;
+      if (isOverload) def.isOverload = true;
       for (final supertype in supertypes) {
         def.supertypes[supertype.startByte] = supertype;
       }
@@ -202,12 +246,20 @@ FileSymbols extractSymbols({
               callArguments,
               hasReceiver: receivers.isNotEmpty,
             ))) {
-      final call = _Call(callName, match.pattern, receivers, viaPath: viaPath);
+      final call = _Call(
+        callName,
+        match.pattern,
+        receivers,
+        viaPath: viaPath,
+        isMacro: isMacro,
+      );
       final existing = calls[callName.startByte];
       if (existing == null || call.preferredOver(existing)) {
         calls[callName.startByte] = call;
       }
     }
+
+    if (!import.isEmpty) imports.add(import);
   }
 
   final symbols = _resolveDefinitions(
@@ -216,8 +268,11 @@ FileSymbols extractSymbols({
     defs.values.where((d) => d.kind != null).toList(),
     _LeadingRows(source, leading),
   );
-  final callRefs = calls.values.toList()
-    ..sort((a, b) => a.name.startByte.compareTo(b.name.startByte));
+  final callRefs =
+      calls.values
+          .where((c) => !excludedCalls.contains(c.name.startByte))
+          .toList()
+        ..sort((a, b) => a.name.startByte.compareTo(b.name.startByte));
   final bindingList = bindings.values.toList()
     ..sort((a, b) => a.name.startByte.compareTo(b.name.startByte));
   typeParameters.index();
@@ -230,6 +285,8 @@ FileSymbols extractSymbols({
       for (final binding in bindingList)
         binding.toLocalBinding(source, typeParameters),
     ],
+    imports: imports.build(),
+    package: package,
     hasErrors: result.incomplete,
   );
 }
@@ -237,7 +294,8 @@ FileSymbols extractSymbols({
 /// Whether [arguments] is a parenthesised group directly after [name], with
 /// nothing but whitespace between: `f (x)` in a token tree, not `f, (x)`.
 /// Without a receiver, the name must not follow a `.` or `:` either (the
-/// `g` of `x.f().g()`, whose receiver the query could not capture).
+/// `g` of `x.f().g()`, whose receiver the query could not capture), nor the
+/// keyword `fn` (a function defined inside the tokens).
 bool _directlyApplied(
   SourceText source,
   Capture name,
@@ -251,6 +309,13 @@ bool _directlyApplied(
       b--;
     }
     if (b >= 0 && (bytes[b] == 0x2E || bytes[b] == 0x3A)) return false;
+    // `fn name(…)` in a token tree defines `name`.
+    if (b >= 1 &&
+        bytes[b] == 0x6E &&
+        bytes[b - 1] == 0x66 &&
+        (b < 2 || !_isWordByte(bytes[b - 2]))) {
+      return false;
+    }
   }
   if (arguments.startByte >= bytes.length ||
       bytes[arguments.startByte] != 0x28) {
@@ -264,18 +329,32 @@ bool _directlyApplied(
 
 bool _isSpaceByte(int c) => c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D;
 
+bool _isWordByte(int c) =>
+    (c >= 0x30 && c <= 0x39) ||
+    (c >= 0x41 && c <= 0x5A) ||
+    (c >= 0x61 && c <= 0x7A) ||
+    c == 0x5F ||
+    c >= 0x80;
+
 List<SymbolDef> _resolveDefinitions(
   LanguageSpec language,
   SourceText source,
-  List<_Def> defs,
+  List<_Def> sorted,
   _LeadingRows leading,
 ) {
-  defs.sort((a, b) {
+  sorted.sort((a, b) {
     final byStart = a.start.compareTo(b.start);
     if (byStart != 0) return byStart;
     final byEnd = b.end.compareTo(a.end);
     return byEnd != 0 ? byEnd : a.name.startByte.compareTo(b.name.startByte);
   });
+  for (final def in sorted) {
+    def.startRow = source.rowOfByte(def.start);
+    def.endRow = source.rowOfByte(
+      def.end > def.start ? def.end - 1 : def.start,
+    );
+  }
+  final defs = _absorbOverloads(source, sorted, leading);
 
   // Parent of each definition by extent containment, and the containers
   // enclosing it, outermost first. A container list is shared with the
@@ -304,10 +383,6 @@ List<SymbolDef> _resolveDefinitions(
   // How many definitions cover each row (a difference array, then summed).
   final cover = List<int>.filled(source.lineCount + 1, 0);
   for (final def in defs) {
-    def.startRow = source.rowOfByte(def.start);
-    def.endRow = source.rowOfByte(
-      def.end > def.start ? def.end - 1 : def.start,
-    );
     cover[def.startRow]++;
     cover[def.endRow + 1]--;
   }
@@ -383,7 +458,10 @@ List<SymbolDef> _resolveDefinitions(
         supertypes: kind == SymbolKind.type || kind == SymbolKind.interface
             ? def.supertypeNames(source)
             : const [],
-        qualifiedName: [...scope, name].join(language.scopeSeparator),
+        qualifiedName: [
+          ...scope,
+          name,
+        ].join(def.isTest ? testSeparator : language.scopeSeparator),
       ),
     );
   }
@@ -397,6 +475,48 @@ List<SymbolDef> _resolveDefinitions(
     return byEnd != 0 ? byEnd : a.compareTo(b);
   });
   return [for (final i in order) result[i]];
+}
+
+/// Removes the `@definition.overload` signatures that a same-named
+/// definition directly below absorbs (TypeScript overloads above their
+/// implementation), widening that definition up to the first signature.
+/// Only blank and leading lines may separate them. A run of signatures
+/// without an implementation stays as it is.
+List<_Def> _absorbOverloads(
+  SourceText source,
+  List<_Def> defs,
+  _LeadingRows leading,
+) {
+  if (!defs.any((d) => d.isOverload)) return defs;
+  // Index of the implementation each definition is absorbed into, or -1.
+  final target = List<int>.filled(defs.length, -1);
+  for (var i = defs.length - 2; i >= 0; i--) {
+    final def = defs[i];
+    final next = defs[i + 1];
+    if (!def.isOverload || next.start < def.end) continue;
+    final implementation = next.isOverload ? target[i + 1] : i + 1;
+    if (implementation < 0 ||
+        def.nameText(source) != next.nameText(source) ||
+        !leading.onlyBlankOrLeading(def.endRow + 1, next.startRow)) {
+      continue;
+    }
+    target[i] = implementation;
+  }
+  final kept = <_Def>[];
+  for (var i = 0; i < defs.length; i++) {
+    final implementation = target[i];
+    if (implementation < 0) {
+      kept.add(defs[i]);
+      continue;
+    }
+    // Signatures come first: the earliest one sets the start.
+    final absorbing = defs[implementation];
+    if (defs[i].start < absorbing.start) {
+      absorbing.start = defs[i].start;
+      absorbing.startRow = defs[i].startRow;
+    }
+  }
+  return kept;
 }
 
 /// The simple name of a type expression: generics, references, pointers and
@@ -425,6 +545,22 @@ final _identifier = RegExp(r'[\p{L}_$][\p{L}\p{N}_$]*', unicode: true);
 final _whitespace = RegExp(r'\s+');
 final _escape = RegExp(r'\\(.)');
 
+/// The separator of the levels in a test definition's qualified name.
+const testSeparator = ' › ';
+
+/// A receiver's source text with whitespace removed, except one space after
+/// `new` and `await`, so that `new Foo(a)` does not read as a call of
+/// `newFoo`.
+String receiverText(String text) => text.replaceAllMapped(
+  _receiverSpace,
+  (m) => m.group(1) == null ? '' : '${m.group(1)} ',
+);
+
+final _receiverSpace = RegExp(
+  r'(\b(?:new|await)(?=\s+[\p{L}_$(]))?\s+',
+  unicode: true,
+);
+
 enum _RoleType {
   leading,
   kind,
@@ -443,6 +579,17 @@ enum _RoleType {
   bindingFactory,
   typeParameter,
   typeParameterOwner,
+  test,
+  overload,
+  callMacro,
+  callExcluded,
+  importName,
+  importDefault,
+  importSource,
+  importOriginal,
+  importWildcard,
+  importTree,
+  package,
   helper,
 }
 
@@ -467,6 +614,17 @@ final class _Role {
     'binding.type.factory' => const _Role(_RoleType.bindingFactory),
     'type_parameter.name' => const _Role(_RoleType.typeParameter),
     'type_parameter.owner' => const _Role(_RoleType.typeParameterOwner),
+    'definition.test' => const _Role(_RoleType.test),
+    'definition.overload' => const _Role(_RoleType.overload),
+    'call.macro' => const _Role(_RoleType.callMacro),
+    'call.excluded' => const _Role(_RoleType.callExcluded),
+    'import.name' => const _Role(_RoleType.importName),
+    'import.name.default' => const _Role(_RoleType.importDefault),
+    'import.source' => const _Role(_RoleType.importSource),
+    'import.original' => const _Role(_RoleType.importOriginal),
+    'import.wildcard' => const _Role(_RoleType.importWildcard),
+    'import.tree' => const _Role(_RoleType.importTree),
+    'package' => const _Role(_RoleType.package),
     _ when name.startsWith('definition.') => _Role(
       _RoleType.kind,
       definitionKinds[name.substring('definition.'.length)] ??
@@ -498,6 +656,13 @@ final class _Def {
   Capture? qualifier;
   int startRow = 0;
   int endRow = 0;
+
+  /// A test suite, case or hook: its qualified name joins the levels with
+  /// [testSeparator].
+  bool isTest = false;
+
+  /// A signature that a directly following same-named implementation absorbs.
+  bool isOverload = false;
 
   /// `@definition.supertype` nodes by start byte.
   final supertypes = <int, Capture>{};
@@ -545,6 +710,7 @@ final class _Call {
     this.pattern,
     List<Capture> receivers, {
     required this.viaPath,
+    required this.isMacro,
   }) : receiverStart = receivers.isEmpty
            ? null
            : receivers.map((c) => c.startByte).reduce((a, b) => a < b ? a : b),
@@ -555,6 +721,7 @@ final class _Call {
   final Capture name;
   final int pattern;
   final bool viaPath;
+  final bool isMacro;
   final int? receiverStart;
   final int? receiverEnd;
 
@@ -583,10 +750,9 @@ final class _Call {
       name: source.slice(name.startByte, name.endByte),
       receiver: receiverStart == null
           ? null
-          : source
-                .slice(receiverStart!, receiverEnd!)
-                .replaceAll(_whitespace, ''),
+          : receiverText(source.slice(receiverStart!, receiverEnd!)),
       viaPath: viaPath,
+      isMacro: isMacro,
       line: row + 1,
       column: source.column(row, name.startColumn),
       endColumn: end,
@@ -607,16 +773,26 @@ final class _Binding {
     if (typeStart case final start?) {
       final text = source.slice(start, typeEnd!);
       if (typeIsFactory) {
-        final name = typeName(text);
-        types = name.length > _factoryPrefix.length
-            ? [name.substring(_factoryPrefix.length)]
+        // `pkg.NewFoo` → `pkg.Foo`.
+        final names = simpleTypeNames(text);
+        final name = names.isEmpty ? '' : names.first;
+        final simple = unqualified(name);
+        types =
+            simple.startsWith(_factoryPrefix) &&
+                simple.length > _factoryPrefix.length
+            ? [
+                name.substring(0, name.length - simple.length) +
+                    simple.substring(_factoryPrefix.length),
+              ]
             : const [];
       } else {
         types = simpleTypeNames(text);
       }
       // Type parameters say nothing about the concrete type: one in the
       // outermost position empties the list, others are dropped.
-      bool isParameter(String t) => parameters.covers(t, name.startByte);
+      // Only an unqualified name can be a type parameter.
+      bool isParameter(String t) =>
+          !t.contains('.') && parameters.covers(t, name.startByte);
       if (types.isNotEmpty && isParameter(types.first)) {
         types = const [];
       } else {
@@ -692,15 +868,17 @@ final class _TypeParameters {
   }
 }
 
-/// The simple type names in a type expression, outermost first: path
-/// prefixes, lifetimes, string literals and type-level keywords dropped.
-/// `&'a mut App<R, T>` → `[App, R, T]`, `Box<dyn Tr>` → `[Box, Tr]`,
-/// `http.ResponseWriter` → `[ResponseWriter]`, `Optional[Foo]` →
+/// The type names in a type expression, outermost first, each keeping its
+/// package or module qualifier joined with `.`; lifetimes and type-level
+/// keywords dropped. `&'a mut App<R, T>` → `[App, R, T]`, `Box<dyn Tr>` →
+/// `[Box, Tr]`, `http.ResponseWriter` → `[http.ResponseWriter]`,
+/// `crate::app::App` → `[crate.app.App]`, `Optional[Foo]` →
 /// `[Optional, Foo]`. Function types and arrays or slices (`Foo[]`, `[]Foo`)
 /// name no receiver type: `[]`.
 List<String> simpleTypeNames(String text) {
   if (_functionType.hasMatch(text) || text.contains('[]')) return const [];
   final names = <String>[];
+  final qualifier = <String>[];
   for (final m in _identifier.allMatches(text)) {
     final start = m.start;
     final end = m.end;
@@ -715,16 +893,24 @@ List<String> simpleTypeNames(String text) {
     );
     // A path prefix (`fmt::`, `http.`), but not a turbofish (`Vec::<u8>`).
     final turbofish = rest == '::' && text.startsWith('<', next + 2);
+    final name = m.group(0)!;
     if ((rest == '::' && !turbofish) ||
         (rest.startsWith('.') && !rest.startsWith('..'))) {
+      qualifier.add(name);
       continue;
     }
-    final name = m.group(0)!;
-    if (_typeKeywords.contains(name)) continue;
-    names.add(name);
+    if (_typeKeywords.contains(name)) {
+      qualifier.clear();
+      continue;
+    }
+    names.add([...qualifier, name].join('.'));
+    qualifier.clear();
   }
   return names;
 }
+
+/// The unqualified part of a type name from [simpleTypeNames].
+String unqualified(String type) => type.substring(type.lastIndexOf('.') + 1);
 
 bool _isSpace(int c) => c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D;
 
@@ -772,6 +958,28 @@ final class _LeadingRows {
   final _memo = <int, bool>{};
 
   bool isLeading(int row) => _memo[row] ??= _compute(row);
+
+  /// Whether every row in `[from, to)` is blank or leading.
+  bool onlyBlankOrLeading(int from, int to) {
+    for (var row = from; row < to; row++) {
+      if (!_isBlank(row) && !isLeading(row)) return false;
+    }
+    return true;
+  }
+
+  bool _isBlank(int row) {
+    final bytes = source.utf8;
+    final end = row + 1 < source.lineCount
+        ? source.lineStartByte(row + 1)
+        : bytes.length;
+    for (var b = source.lineStartByte(row); b < end; b++) {
+      final c = bytes[b];
+      if (c != 0x20 && c != 0x09 && c != 0x0D && c != 0x0A && c != 0x0C) {
+        return false;
+      }
+    }
+    return true;
+  }
 
   bool _compute(int row) {
     final nodes = _byRow[row];

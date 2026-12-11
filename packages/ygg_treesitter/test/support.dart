@@ -51,3 +51,10 @@ List<String> describeSupertypes(FileSymbols symbols) => [
     if (d.supertypes.isNotEmpty)
       '${d.qualifiedName}: ${d.supertypes.join(', ')}',
 ];
+
+/// `<line> <name> ← <source>[ #<original>]` per import.
+List<String> describeImports(FileSymbols symbols) => [
+  for (final i in symbols.imports)
+    '${i.line} ${i.name} ← ${i.source}'
+        '${i.original == null ? '' : ' #${i.original}'}',
+];

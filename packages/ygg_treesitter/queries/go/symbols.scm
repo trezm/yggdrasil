@@ -3,12 +3,15 @@
 ; Leading lines: comments (doc comments) above a definition.
 (comment) @leading
 
-(function_declaration name: (identifier) @definition.name) @definition.function
+; The blank identifier `_` defines nothing: `func _()`, `var _ I = (*T)(nil)`.
+((function_declaration name: (identifier) @definition.name) @definition.function
+  (#not-eq? @definition.name "_"))
 
 ; Methods are declared outside their type: the receiver type is the scope.
-(method_declaration
+((method_declaration
   receiver: (parameter_list (parameter_declaration type: (_) @definition.scope))
   name: (field_identifier) @definition.name) @definition.method
+  (#not-eq? @definition.name "_"))
 
 (type_spec name: (type_identifier) @definition.name) @definition.type
 (type_spec name: (type_identifier) @definition.name type: (interface_type)) @definition.interface
@@ -18,12 +21,16 @@
 
 ; Interface methods (become methods of the interface) and struct fields.
 (method_elem name: (field_identifier) @definition.name) @definition.function
-(field_declaration name: (field_identifier) @definition.name) @definition.field
+((field_declaration name: (field_identifier) @definition.name) @definition.field
+  (#not-eq? @definition.name "_"))
 
 ; Package-level constants and variables.
-(source_file (const_declaration (const_spec name: (identifier) @definition.name) @definition.constant))
-(source_file (var_declaration (var_spec name: (identifier) @definition.name) @definition.variable))
-(source_file (var_declaration (var_spec_list (var_spec name: (identifier) @definition.name) @definition.variable)))
+((source_file (const_declaration (const_spec name: (identifier) @definition.name) @definition.constant))
+  (#not-eq? @definition.name "_"))
+((source_file (var_declaration (var_spec name: (identifier) @definition.name) @definition.variable))
+  (#not-eq? @definition.name "_"))
+((source_file (var_declaration (var_spec_list (var_spec name: (identifier) @definition.name) @definition.variable)))
+  (#not-eq? @definition.name "_"))
 
 ; Calls: `f()`, `x.f()`, and generic instantiations `f[T]()`, `x.F[T]()`
 ; (which the grammar parses as index or conversion expressions).
@@ -53,14 +60,15 @@
 (parameter_declaration name: (identifier) @binding.name type: (_) @binding.type)
 (variadic_parameter_declaration name: (identifier) @binding.name type: (_) @binding.type)
 (short_var_declaration left: (expression_list (identifier) @binding.name))
-(var_spec name: (identifier) @binding.name)
-(var_spec name: (identifier) @binding.name type: (_) @binding.type)
+((var_spec name: (identifier) @binding.name) (#not-eq? @binding.name "_"))
+((var_spec name: (identifier) @binding.name type: (_) @binding.type) (#not-eq? @binding.name "_"))
 (const_spec name: (identifier) @binding.name)
 (range_clause left: (expression_list (identifier) @binding.name))
 (type_switch_statement alias: (expression_list (identifier) @binding.name))
 
 ; Types evident from a single initialiser: `Foo{}`, `&Foo{}`, `new(Foo)`,
-; `NewFoo(…)`, `pkg.NewFoo(…)` (`@binding.type.factory` drops the `New`).
+; `NewFoo(…)`, `pkg.NewFoo(…)` (`@binding.type.factory` drops the `New` and
+; keeps the package: `pkg.Foo`).
 (short_var_declaration
   left: (expression_list . (identifier) @binding.name .)
   right: (expression_list .
@@ -98,18 +106,18 @@
   right: (expression_list .
     (call_expression
       function: [
-        (identifier) @binding.type.factory
-        (selector_expression field: (field_identifier) @binding.type.factory)]) .))
-  (#match? @binding.type.factory "^New[A-Z]"))
+        (identifier) @binding.type.factory @_factory
+        (selector_expression field: (field_identifier) @_factory) @binding.type.factory]) .))
+  (#match? @_factory "^New[A-Z]"))
 ((var_spec
   name: (identifier) @binding.name
   !type
   value: (expression_list .
     (call_expression
       function: [
-        (identifier) @binding.type.factory
-        (selector_expression field: (field_identifier) @binding.type.factory)]) .))
-  (#match? @binding.type.factory "^New[A-Z]"))
+        (identifier) @binding.type.factory @_factory
+        (selector_expression field: (field_identifier) @_factory) @binding.type.factory]) .))
+  (#match? @_factory "^New[A-Z]"))
 
 ; Type parameters, with the declaration that declares them; a method's
 ; receiver `Box[T]` declares `T` for the method.
@@ -123,3 +131,10 @@
         (generic_type type_arguments: (type_arguments (type_elem (type_identifier) @type_parameter.name)))
         (pointer_type
           (generic_type type_arguments: (type_arguments (type_elem (type_identifier) @type_parameter.name))))]))) @type_parameter.owner
+
+; The package clause, and imports: named, dot (wildcard) and plain ones,
+; whose name derives from the path; `import _ "x"` binds nothing.
+(package_clause (package_identifier) @package)
+(import_spec name: (package_identifier) @import.name path: (_) @import.source)
+(import_spec name: (dot) @import.wildcard path: (_) @import.source)
+(import_spec !name path: (_) @import.source)

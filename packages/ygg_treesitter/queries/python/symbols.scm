@@ -67,18 +67,31 @@
 (as_pattern_target (identifier) @binding.name)
 (named_expression name: (identifier) @binding.name)
 
-; `x = Foo(…)`, `x = mod.Foo(…)`: an upper-case callee names the type.
+; `x = Foo(…)`, `x = mod.Foo(…)`: an upper-case callee names the type
+; (`mod.Foo`, qualifier kept).
 (assignment
   left: (identifier) @binding.name
   !type
   right: (call
     function: [
-      (identifier) @binding.type
-      (attribute attribute: (identifier) @binding.type)])
-  (#match? @binding.type "^[A-Z]"))
+      (identifier) @binding.type @_class
+      (attribute attribute: (identifier) @_class) @binding.type])
+  (#match? @_class "^[A-Z]"))
 
 ; PEP 695 type parameters, with the definition that declares them.
 (function_definition
   type_parameters: (type_parameter (type (identifier) @type_parameter.name))) @type_parameter.owner
 (class_definition
   type_parameters: (type_parameter (type (identifier) @type_parameter.name))) @type_parameter.owner
+
+; Imports. `import a.b` binds `a`; `import a.b as m` binds `m` to `a.b`;
+; `from m import f [as g]` binds members; `from m import *` is a wildcard.
+(import_statement name: (dotted_name . (identifier) @import.name @import.source))
+(import_statement name: (aliased_import name: (dotted_name) @import.source alias: (identifier) @import.name))
+(import_from_statement
+  module_name: (_) @import.source
+  name: (dotted_name . (identifier) @import.name @import.original .))
+(import_from_statement
+  module_name: (_) @import.source
+  name: (aliased_import name: (dotted_name) @import.original alias: (identifier) @import.name))
+(import_from_statement module_name: (_) @import.source (wildcard_import) @import.wildcard)

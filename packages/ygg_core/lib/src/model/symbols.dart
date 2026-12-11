@@ -111,8 +111,10 @@ final class CallRef {
   final String name;
 
   /// Source text of the receiver / qualifier the callee is accessed through,
-  /// with whitespace removed: `self`, `this.client`, `Foo`, `crate::util`.
-  /// Null for a bare call such as `bar()`.
+  /// with whitespace removed: `self`, `this.client`, `Foo`, `crate::util`,
+  /// `(SecureJSON{Prefix:p})`, `Foo::new(a)`. One space is kept after the
+  /// keywords `new` and `await` (`new Foo(a)`), which would otherwise run
+  /// into the name that follows. Null for a bare call such as `bar()`.
   final String? receiver;
 
   /// True when the callee is reached through a namespace path rather than by
