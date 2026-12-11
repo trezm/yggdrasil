@@ -1,0 +1,98 @@
+{
+  "runtime": {
+    "name": "tree-sitter",
+    "repo": "https://github.com/tree-sitter/tree-sitter",
+    "ref": "v0.27.2",
+    "commit": "3fb7be49145acfb07e33b61ed5689e2b6771b2e9",
+    "license": "LICENSE",
+    "files": ["lib/include", "lib/src"],
+    "sources": ["lib/src/lib.c"],
+    "includes": ["lib/include", "lib/src"]
+  },
+  "grammars": [
+    {
+      "name": "rust",
+      "repo": "https://github.com/tree-sitter/tree-sitter-rust",
+      "ref": "v0.24.2",
+      "commit": "77a3747266f4d621d0757825e6b11edcbf991ca5",
+      "license": "LICENSE",
+      "files": ["src/parser.c", "src/scanner.c", "src/tree_sitter", "queries/highlights.scm"],
+      "languages": [
+        {"id": "rust", "function": "tree_sitter_rust", "path": "src", "sources": ["parser.c", "scanner.c"]}
+      ]
+    },
+    {
+      "name": "python",
+      "repo": "https://github.com/tree-sitter/tree-sitter-python",
+      "ref": "v0.25.0",
+      "commit": "293fdc02038ee2bf0e2e206711b69c90ac0d413f",
+      "license": "LICENSE",
+      "files": ["src/parser.c", "src/scanner.c", "src/tree_sitter", "queries/highlights.scm"],
+      "languages": [
+        {"id": "python", "function": "tree_sitter_python", "path": "src", "sources": ["parser.c", "scanner.c"]}
+      ]
+    },
+    {
+      "name": "javascript",
+      "repo": "https://github.com/tree-sitter/tree-sitter-javascript",
+      "ref": "v0.25.0",
+      "commit": "44c892e0be055ac465d5eeddae6d3e194424e7de",
+      "license": "LICENSE",
+      "files": [
+        "src/parser.c",
+        "src/scanner.c",
+        "src/tree_sitter",
+        "queries/highlights.scm",
+        "queries/highlights-jsx.scm",
+        "queries/highlights-params.scm"
+      ],
+      "languages": [
+        {"id": "javascript", "function": "tree_sitter_javascript", "path": "src", "sources": ["parser.c", "scanner.c"]}
+      ]
+    },
+    {
+      "name": "typescript",
+      "repo": "https://github.com/tree-sitter/tree-sitter-typescript",
+      "ref": "v0.23.2",
+      "commit": "f975a621f4e7f532fe322e13c4f79495e0a7b2e7",
+      "license": "LICENSE",
+      "files": [
+        "common/scanner.h",
+        "typescript/src/parser.c",
+        "typescript/src/scanner.c",
+        "typescript/src/tree_sitter",
+        "tsx/src/parser.c",
+        "tsx/src/scanner.c",
+        "tsx/src/tree_sitter",
+        "queries/highlights.scm"
+      ],
+      "includes": ["typescript/src"],
+      "languages": [
+        {"id": "typescript", "function": "tree_sitter_typescript", "path": "typescript/src", "sources": ["parser.c", "scanner.c"]},
+        {"id": "tsx", "function": "tree_sitter_tsx", "path": "tsx/src", "sources": ["parser.c", "scanner.c"]}
+      ]
+    },
+    {
+      "name": "go",
+      "repo": "https://github.com/tree-sitter/tree-sitter-go",
+      "ref": "v0.25.0",
+      "commit": "1547678a9da59885853f5f5cc8a99cc203fa2e2c",
+      "license": "LICENSE",
+      "files": ["src/parser.c", "src/tree_sitter", "queries/highlights.scm"],
+      "languages": [
+        {"id": "go", "function": "tree_sitter_go", "path": "src", "sources": ["parser.c"]}
+      ]
+    },
+    {
+      "name": "dart",
+      "repo": "https://github.com/UserNobody14/tree-sitter-dart",
+      "ref": "0038280b774b65c1b89ba7fec50624d8baed9fe1",
+      "commit": "0038280b774b65c1b89ba7fec50624d8baed9fe1",
+      "license": "LICENSE",
+      "files": ["src/parser.c", "src/scanner.c", "src/tree_sitter", "queries/highlights.scm"],
+      "languages": [
+        {"id": "dart", "function": "tree_sitter_dart", "path": "src", "sources": ["parser.c", "scanner.c"]}
+      ]
+    }
+  ]
+}

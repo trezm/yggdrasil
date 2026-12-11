@@ -4,6 +4,7 @@ library;
 import 'dart:convert';
 
 import '../model/diff.dart';
+import 'hunks.dart';
 import 'text_lines.dart';
 
 final _hunkHeader = RegExp(r'^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$');
@@ -101,21 +102,15 @@ FileChange _parseFileSection(List<String> lines) {
       ? null
       : (basePath != headPath ? basePath : null);
 
-  var additions = 0, deletions = 0;
-  for (final h in hunks) {
-    for (final l in h.lines) {
-      if (l.kind == DiffLineKind.added) additions++;
-      if (l.kind == DiffLineKind.removed) deletions++;
-    }
-  }
+  final counts = countChanges(hunks);
   return FileChange(
     path: path,
     previousPath: previousPath,
     status: status,
     hunks: hunks,
     isBinary: isBinary,
-    additions: additions,
-    deletions: deletions,
+    additions: counts.additions,
+    deletions: counts.deletions,
   );
 }
 

@@ -1,0 +1,163 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:ygg_core/model.dart';
+
+import '../../theme/review_colors.dart';
+
+/// A human-readable noun for a block, e.g. "method", "interface", "file".
+String blockKindNoun(ChangeBlock block) => switch (block.kind) {
+  BlockKind.fileScope => 'top-level code',
+  BlockKind.file => 'file',
+  _ => switch (block.symbolKind) {
+    SymbolKind.function => 'function',
+    SymbolKind.method => 'method',
+    SymbolKind.constructor => 'constructor',
+    SymbolKind.macro => 'macro',
+    SymbolKind.type => 'type',
+    SymbolKind.interface => 'interface',
+    SymbolKind.impl => 'impl',
+    SymbolKind.module => 'module',
+    SymbolKind.constant => 'constant',
+    SymbolKind.variable => 'variable',
+    SymbolKind.field => 'field',
+    SymbolKind.typeAlias => 'type alias',
+    SymbolKind.other || null =>
+      block.kind == BlockKind.callable ? 'function' : 'declaration',
+  },
+};
+
+/// "Added", "Modified" or "Removed".
+String changeTypeLabel(ChangeType type) => switch (type) {
+  ChangeType.added => 'Added',
+  ChangeType.modified => 'Modified',
+  ChangeType.removed => 'Removed',
+};
+
+/// The accent colour for a change type.
+Color changeTypeColor(ReviewColors colors, ChangeType type) => switch (type) {
+  ChangeType.added => colors.addedAccent,
+  ChangeType.modified => colors.modifiedAccent,
+  ChangeType.removed => colors.removedAccent,
+};
+
+/// The last path segment of [path].
+String baseName(String path) {
+  final slash = path.lastIndexOf('/');
+  return slash < 0 ? path : path.substring(slash + 1);
+}
+
+/// The icon of a block kind, coloured by change type, with a tooltip and
+/// semantics label such as "Added method" so colour is not the only cue.
+class BlockKindIcon extends StatelessWidget {
+  const BlockKindIcon({super.key, required this.block, this.size = 16});
+
+  final ChangeBlock block;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = ReviewColors.of(context);
+    final icon = switch (block.kind) {
+      BlockKind.callable => Icons.functions,
+      BlockKind.container => Icons.data_object,
+      BlockKind.fileScope => Icons.segment,
+      BlockKind.file => Icons.insert_drive_file_outlined,
+    };
+    final label = '${changeTypeLabel(block.changeType)} ${blockKindNoun(block)}';
+    return Tooltip(
+      message: label,
+      child: Icon(
+        icon,
+        size: size,
+        color: changeTypeColor(colors, block.changeType),
+        semanticLabel: label,
+      ),
+    );
+  }
+}
+
+/// `+a −d` in the accent colours. Zero parts are omitted.
+class ChangeCounts extends StatelessWidget {
+  const ChangeCounts({
+    super.key,
+    required this.additions,
+    required this.deletions,
+    this.fontSize = 11.5,
+  });
+
+  final int additions;
+  final int deletions;
+  final double fontSize;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = ReviewColors.of(context);
+    final style = TextStyle(
+      fontSize: fontSize,
+      fontWeight: FontWeight.w600,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    return Semantics(
+      label: '$additions additions, $deletions deletions',
+      excludeSemantics: true,
+      child: Text.rich(
+        TextSpan(
+          style: style,
+          children: [
+            if (additions > 0)
+              TextSpan(
+                text: '+$additions',
+                style: TextStyle(color: colors.addedAccent),
+              ),
+            if (additions > 0 && deletions > 0) const TextSpan(text: ' '),
+            if (deletions > 0)
+              TextSpan(
+                text: '−$deletions',
+                style: TextStyle(color: colors.removedAccent),
+              ),
+          ],
+        ),
+        maxLines: 1,
+      ),
+    );
+  }
+}
+
+/// The scope part of a qualified name (`Server::`), or '' when the name has
+/// no scope prefix.
+String scopePrefix(ChangeBlock block) {
+  final q = block.qualifiedName;
+  if (block.kind == BlockKind.fileScope || block.kind == BlockKind.file) {
+    return '';
+  }
+  return q.endsWith(block.name) ? q.substring(0, q.length - block.name.length) : '';
+}
+
+/// Builds the qualified name as spans: the scope de-emphasised, the name in
+/// [style]. Removed blocks are struck through.
+TextSpan qualifiedNameSpan(
+  BuildContext context,
+  ChangeBlock block, {
+  TextStyle? style,
+  Color? dimColor,
+}) {
+  final colors = ReviewColors.of(context);
+  final strike = block.changeType == ChangeType.removed
+      ? const TextStyle(decoration: TextDecoration.lineThrough)
+      : const TextStyle();
+  final prefix = scopePrefix(block);
+  return TextSpan(
+    style: style?.merge(strike) ?? strike,
+    children: [
+      if (prefix.isNotEmpty)
+        TextSpan(
+          text: prefix,
+          style: TextStyle(color: dimColor ?? colors.dimmedText),
+        ),
+      TextSpan(
+        text: block.kind == BlockKind.fileScope
+            ? '${block.name} (top level)'
+            : block.name,
+      ),
+    ],
+  );
+}
