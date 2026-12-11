@@ -68,11 +68,16 @@ For a file with symbols on at least one side:
 - A block exists only if at least one changed line is attributed to it.
 - `changeType`: `added` (exists at head only), `removed` (base only),
   `modified` (both).
-- A block is **test code** (`isTest`) when its path looks like tests,
-  benchmarks or fixtures (a `test`/`tests`/`__tests__`/`spec`/`benches`
-  directory or a directory ending in `-test`/`_test`; `*_test.go`,
-  `test_*.py`, `*_test.py`, `*.test.*`, `*.spec.*`, `*_test.dart`, …) or
-  when one of its enclosing scopes is a module named `tests` or `test`.
+- A block is **test code** (`isTest`) when it exercises the code under
+  review rather than being it: its path looks like tests, benchmarks,
+  examples or fixtures — a directory named `test`, `tests`, `__tests__`,
+  `spec`, `specs`, `testing`, `testdata`, `testutil`, `testutils`,
+  `fixtures`, `mocks`, `__mocks__`, `e2e`, `bench`, `benches`, `benchmark`,
+  `benchmarks`, `example` or `examples`, or ending in `-test`/`_test`; a file
+  named `test_*.py`, `*_test.*`, `*_tests.*`, `*.test.*`, `*.spec.*`,
+  `*_spec.*`, `*_bench.*`, `conftest.py`, `testing.*`, `testing_*.*`,
+  `test_utils.*`, `test_helpers.*`, `*Test.java`, … — or one of its
+  enclosing scopes is a module named `tests` or `test`.
 
 Files with no symbols on either side, binary files, and files without hunks
 yield a single `file` block. A file whose syntax tree has errors is still
@@ -90,8 +95,16 @@ A candidate `T` is a **method** when its kind is `method` or `constructor`,
 otherwise a **free function** (this includes functions inside a `mod` or
 `namespace`).
 
-The evidence comes from three places besides the names themselves:
+The evidence comes from five places besides the names themselves:
 
+- **The caller's file** (`FileSymbols.defs`, changed or not): a name the
+  file defines itself, in a scope that encloses the call, refers to that
+  definition and to nothing else.
+- **Imports** (`FileSymbols.imports`): the names the caller's file brings in
+  from other modules, and the module each comes from. An import is both
+  positive evidence (the candidate lives in the imported module) and negative
+  evidence (it lives somewhere else, so the call goes to code outside the
+  change).
 - **Bindings** (`FileSymbols.bindings`): the parameters, locals and receiver
   variables of `P`, plus the file-level variables of its file, with their
   declared type when the syntax shows one (`app: App`, `func (c *Context)`,
@@ -100,62 +113,130 @@ The evidence comes from three places besides the names themselves:
   followed transitively by simple name: base classes, implemented interfaces,
   mixins, Go embedded types.
 - **Name affinity** between a receiver and a type name, for receivers whose
-  type is not known: both are split into lower-case words (`app_ctx` →
-  `app`,`ctx`; `BasicHyperContext` → `basic`,`hyper`,`context`). A receiver of
-  one or two letters has affinity when it is the initials of the type's
-  words, or the initial of its first or last word (`c` → `Context`, `rg` →
-  `RouterGroup`, `w` → `responseWriter`). A longer receiver has affinity when
-  each of its words abbreviates a different word of the type, in order; a
-  word abbreviates another when they are equal, or it starts with the same
-  letter and its letters appear in order in the other (`ctx` → `context`,
-  `req` → `request`, `app_ctx` → `AppContext`, `server` → `SSLHyperServer`).
+  type is not known. Both are split into lower-case words (`app_ctx` →
+  `app`,`ctx`; `BasicHyperContext` → `basic`,`hyper`,`context`); a word
+  abbreviates another when they are equal, or it starts with the same letter
+  and its letters appear in order in the other (`ctx` → `context`, `req` →
+  `request`). The receiver has affinity with the type when it stands for the
+  **whole** name: it has as many words as the type and each abbreviates the
+  corresponding one (`ctx` → `Context`, `app_ctx` → `AppContext`); or it is
+  the initials of the type's words (`rg` → `RouterGroup`, `hsc` →
+  `HttpServerConfig`); or it is a single letter, the initial of the type's
+  last word (`c` → `BasicContext`, `w` → `responseWriter`). A receiver that
+  matches only part of the name (`request` and `ActixRequest`, `err` and
+  `SliceValidationError`) has none.
 
-The receiver is normalised first: whitespace, leading `&`/`*`/`mut`, generic
-arguments (`::<T>`, `<T>`) and trailing `(...)`/`?`/`!` are dropped, then it
-is split into segments on `.`, `::`, `->` and `?.`. Each candidate is graded
-by the first row that applies:
+**Preparing the call.** The receiver is normalised: whitespace, wrapping
+parentheses, leading `&`/`*`/`mut`/`new`/`await`, generic arguments (`::<T>`,
+`<T>`) and trailing `(...)`/`?`/`!` are dropped, then it is split into
+segments on `.`, `::`, `->` and `?.`. Two things are settled before grading:
+
+- **Aliases.** An identifier that `P`'s file imports under another name is
+  replaced by its original name wherever it is compared with the name of a
+  definition: the callee of a bare call, a receiver segment, a declared type
+  (`use crate::errors::ThrusterError as Error` makes `Error::new()` a call to
+  `ThrusterError::new`). A JS default import keeps its local name.
+- **Constructed receivers.** A receiver that constructs its value has that
+  type, exactly as if it were a binding declared with it: `new Foo(…).f()`,
+  `Foo{…}.f()` / `(&Foo{…}).f()`, `Foo(…).f()` with an upper-case name,
+  `Foo::new(…).f()` / `Foo::default().f()`.
+
+**Matching an import against a file.** The `source` of an import either
+names the candidate's file (*exact*), points into the directory tree it lies
+in, so that the name may be re-exported from there (*near*), or neither:
+
+| Source | exact | near |
+|---|---|---|
+| JS/TS relative (`./m`, `../a/m.js`) | resolved against `P`'s directory, without extension, it is the file's path without extension, or that path's directory (`…/index`) | the file lies under the directory that contains the resolved module |
+| JS/TS package or alias (`zod`, `@scope/pkg/sub`, `@/lib/x`) | it has two or more segments and the file's path without extension (and without `/index`) ends with them | one of its segments (without `@`) is a directory, or the stem, of the file's path |
+| Python relative (`.`, `.m`, `..a.b`) | resolved from `P`'s directory (one level up per extra dot), it is the file's path without extension or without `/__init__.py` | the file lies under the resolved path (a package) |
+| Python absolute (`a.b.c`) | the file's module path ends with its segments, and it has two or more segments or the match starts at the repository root or directly after `src`, `lib` or `python` | its segments are consecutive directories of the file's path, anchored the same way |
+| Go (`example.com/x/internal/fs`) | the last two components of the file's directory (or its only one) are the last components of the path; for a file in the repository root, its `package` clause is the path's last segment (ignoring `/vN`) | — |
+| Rust (`crate::a::b`, `super::x`, `thruster::core`) | after dropping leading `crate`/`self`/`super`: the last segment is a module name of the file or one of the candidate's enclosing scopes | nothing is left (`use crate::f`, `use super::f`), or some segment is a directory or the stem of the file's path |
+| Dart (`package:p/src/x.dart`, `../x.dart`) | the file's path ends with the URI's path (a relative one resolved against `P`'s directory) | `p` is a directory of the file's path, or the file lies under the resolved URI's directory |
+
+The standard library never matches: a Go path whose first segment has no dot
+(`net/http`, `io/fs`), a Rust path starting with `std`, `core` or `alloc`.
+When the import is of a member that may itself be a module (`from . import
+json`, `use crate::util;`), `source` extended by the member is tried first.
+When the module an import names exactly is one of the parsed files and
+defines the name itself, only that definition qualifies; if it is unchanged
+there, the call targets unchanged code and has no edge.
+
+Each candidate is graded by the first row that applies:
 
 | # | Call shape | Candidate | Grade |
 |---|---|---|---|
 | 0 | any call from a block that is not test code | test code | rejected |
-| 1 | bare `f()` where `f` is a parameter or local of `P`, or a function defined inside `P` | any | rejected |
-| 2 | constructor call `Foo(…)`, `new Foo(…)`, `m.Foo(…)`: `name` equals `T`'s innermost scope name and `T` is a constructor | same file, or the receiver's last segment is a module name of `T`'s file / otherwise | strong / plausible |
-| 3 | bare `f()` | free function, same file / other file | strong / plausible |
-| 4 | bare `f()`, caller's language has an implicit receiver (Dart, Java, Kotlin, Swift, C++, C#, Scala) | method in the same scope as `P` / of another type | strong / weak |
-| 5 | bare `f()`, any other language (Rust, Python, JS/TS, Go) | method | rejected |
-| 6 | path call whose last segment is a path keyword: `self::f()` / `super::f()` / `crate::f()` | free function, same file / other file | strong / plausible |
-| 7 | same | method | rejected |
-| 8 | self-like receiver: `self.f()` / `this.f()` / `cls.f()` by member access, or `Self::f()` by path | method in the same scope as `P` | strong |
-| 9 | self-like receiver, or `super.f()` / `super().f()` | method of a (transitive) supertype of `P`'s type | strong |
-| 10 | self-like receiver | `T`'s innermost scope is `P`'s qualifier (a default method of the trait `P` implements) | plausible |
-| 11 | self-like receiver | `T`'s qualifier is `P`'s innermost scope (an implementation of the trait whose default method `P` is), or `T`'s innermost scope is a parsed trait / interface | weak |
-| 12 | self-like receiver or `super` | anything else | rejected |
-| 13 | `X.f()` / `X::f()` / `m::f()` where the last segment equals `T`'s innermost scope name (a type, an inline module, or a JS object such as `app.init = function`) | any | strong |
-| 14 | `m.f()` / `m::f()` where the last segment equals a module name of `T`'s file, and the receiver can be a module: reached by path in languages with a path syntax (Rust, C++), elsewhere not a parameter or local of `P` | free function | strong |
-| 15 | `Tr::f(x)` where the last segment equals `T`'s qualifier (trait-qualified call) | method | plausible |
-| 16 | any other receiver that **names a type or namespace**: reached through a path (`mem::swap()`, `Vec::new()`), or its last segment starts with an upper-case letter (`Foo.f()`) | any | rejected |
-| 17 | a literal receiver (`"x".f()`, `[1, 2].f()`, `1.f()`) | any | rejected |
-| 18 | **typed receiver**: a single identifier `x` bound with declared types `Ty, A, B…` (`x: Ty<A, B>`) | method whose innermost scope is `Ty` | strong |
-| 19 | typed receiver | method whose innermost scope is a supertype of `Ty`, or one of the type arguments `A, B…` (`Arc<Foo>`, `Box<dyn Tr>`) | plausible |
-| 20 | typed receiver | method whose qualifier is `Ty` (an implementation of the trait `x` is declared as), or whose type has `Ty` as a supertype (an override) | weak |
-| 21 | typed receiver | anything else | rejected |
-| 22 | **untyped receiver** (`a.b.f()`, `g().f()`, an untyped local or field): the last segment, lower-cased and with `_` removed, equals `T`'s innermost scope name treated the same way (`parser.parse()` → `Parser::parse`, `self.http_client.get()` → `HttpClient::get`) | method | plausible |
-| 23 | untyped receiver whose last segment has name affinity with `T`'s innermost scope name | method | weak |
-| 24 | untyped receiver, and `T`'s name is **distinctive**: two or more words (`use_middleware`, `findCaseInsensitivePath`), `T` implements no trait (no qualifier), and the name is not a universal protocol method (`to_string`, `toString`, `to_owned`, `as_ref`, `is_empty`, `hashCode`, `valueOf`, …) | method | weak |
-| 25 | untyped receiver | anything else, including every free function | rejected |
+| 1 | macro invocation `f!(…)` / any other call | not a macro / a macro | rejected |
+| 2 | bare `f()` where `f` is a parameter or local of `P`, or a function defined inside `P` | any | rejected |
+| 3 | bare `f()` | free function in the same file | strong |
+| 4 | bare `f()` and `P`'s file defines a free function `f` in a scope that encloses `P` (changed or not) | free function in another file | rejected |
+| 5 | bare `f()` and `P`'s file imports `f` | free function in another file whose file matches the import: exact / near / not at all | strong / plausible / rejected |
+| 6 | bare `f()`, neither defined nor imported in `P`'s file — **Go** | free function in the same package (same directory and `package` clause) / elsewhere | plausible / rejected |
+| 7 | same — **Python, Rust, JS/TS** (JS/TS only when the file has at least one import, i.e. is a module) | free function in another file: the file has a wildcard import / it has none | plausible / rejected |
+| 8 | same — any other language, or a JS/TS script without imports | free function in another file | plausible |
+| 9 | bare `f()`, caller's language has an implicit receiver (Dart, Java, Kotlin, Swift, C++, C#, Scala) | method in the same scope as `P` / of another type | strong / weak |
+| 10 | bare `f()`, any other language (Rust, Python, JS/TS, Go) | method | rejected |
+| 11 | constructor call `Foo(…)`, `new Foo(…)`, `m.Foo(…)`: `name` equals `T`'s innermost scope name and `T` is a constructor | graded as a bare call (rows 3–8) or a module call (rows 20–21) to a free function `Foo` defined where the type is | as there |
+| 12 | path call whose last segment is a path keyword: `self::f()` / `super::f()` / `crate::f()` | free function, same file / other file | strong / plausible |
+| 13 | same | method | rejected |
+| 14 | self-like receiver: `self.f()` / `this.f()` / `cls.f()` by member access, or `Self::f()` by path | method in the same scope as `P` | strong |
+| 15 | self-like receiver, or `super.f()` / `super().f()` | method of a (transitive) supertype of `P`'s type | strong |
+| 16 | self-like receiver | `T`'s innermost scope is `P`'s qualifier (a default method of the trait `P` implements) | plausible |
+| 17 | self-like receiver | `T`'s qualifier is `P`'s innermost scope (an implementation of the trait whose default method `P` is), or `T`'s innermost scope is a parsed trait / interface | weak |
+| 18 | self-like receiver or `super` | anything else | rejected |
+| 19 | `X.f()` / `X::f()` / `m::f()` where the last segment equals `T`'s innermost scope name (a type, an inline module, or a JS object such as `app.init = function`) | any | strong |
+| 20 | `m.f()` / `m::f()` where the receiver's first segment is an import of `P`'s file (and not a parameter or local of `P`): the receiver names the module `source` + remaining segments | free function whose file matches that module: exact / near / not at all | strong / plausible / rejected |
+| 21 | `m.f()` / `m::f()` where the last segment equals a module name of `T`'s file, and the receiver can be a module without being imported: reached by path in languages with a path syntax (Rust, C++); in Dart and languages without import records, not a parameter or local of `P`. Never in Go, Python and JS/TS, where a module is only reachable through an import | free function | strong |
+| 22 | `Tr::f(x)` where the last segment equals `T`'s qualifier (trait-qualified call) | method | plausible |
+| 23 | any other receiver that **names a type or namespace**: reached through a path (`mem::swap()`, `Vec::new()`), or its last segment starts with an upper-case letter (`Foo.f()`) | any | rejected |
+| 24 | a literal receiver (`"x".f()`, `[1, 2].f()`, `1.f()`) | any | rejected |
+| 25 | **typed receiver**: a single identifier `x` bound with declared types `Ty, A, B…` (`x: Ty<A, B>`), or a constructed receiver of type `Ty` | method whose innermost scope is `Ty` | strong |
+| 26 | typed receiver | method whose innermost scope is a supertype of `Ty`, or one of the type arguments `A, B…` (`Arc<Foo>`, `Box<dyn Tr>`) | plausible |
+| 27 | typed receiver | method whose qualifier is `Ty` (an implementation of the trait `x` is declared as), or whose type has `Ty` as a supertype (an override) | weak |
+| 28 | typed receiver | anything else | rejected |
+| 29 | **untyped receiver** (`a.b.f()`, `g().f()`, an untyped local or field): the last segment, lower-cased and with `_` removed, equals `T`'s innermost scope name treated the same way (`parser.parse()` → `Parser::parse`, `self.http_client.get()` → `HttpClient::get`) | method | plausible |
+| 30 | untyped receiver whose last segment has name affinity with `T`'s innermost scope name | method | weak |
+| 31 | untyped receiver, and `T`'s name is **distinctive**: two or more words (`use_middleware`, `findCaseInsensitivePath`), `T` implements no trait (no qualifier), and the name is not a universal protocol method (`to_string`, `toString`, `to_owned`, `as_ref`, `is_empty`, `hashCode`, `valueOf`, …) | method | weak |
+| 32 | untyped receiver | anything else, including every free function | rejected |
 
-Rows 8–12 and 18–24 never match a method without a scope (a member of an
+Rows 14–18 and 25–31 never match a method without a scope (a member of an
 anonymous object literal): nothing names the object it belongs to.
 
+**Where a type comes from.** Type names are compared by their simple name,
+but a typed receiver also says where its type lives, and a candidate in the
+wrong place is rejected whatever rows 25–27 say:
+
+- a type written with a qualifier that is an import of `P`'s file (`fs
+  http.FileSystem`, `x: mod.Type`) must match that import (exact or near);
+- in Go an unqualified type is a type of `P`'s own package, so the candidate
+  must be in the same package;
+- a Rust path qualifier (`x: fs::File`) must be a path keyword, a module name
+  of the candidate's file, one of its enclosing scopes, or a directory of its
+  path.
+
+**Nearest definer.** For self-like, `super` and typed receivers the lookup
+follows inheritance the way the language does. Starting at the receiver's
+type (for `super`, at its supertypes) and going up one level of parsed
+supertypes at a time, the first level at which a parsed type defines a method
+called `name` — changed or not — decides: candidates defined at that level
+keep their grade, candidates further up are rejected, and when the definition
+found there is unchanged the call targets unchanged code, so every candidate
+at or above that level is rejected. Overrides below the receiver's type (rows
+17 and 27) are not affected. Within one type, a method the type defines
+itself wins over a trait implementation of the same name (`App::get` over
+`<App as Testable>::get`).
+
 The "module names" of a block are its file stem and its parent directory name
-(`util.rs`, `util/mod.rs`, `util/index.ts`, Go package directories). "Same
-scope as `P`" means equal, non-empty scope lists. A receiver that normalises
-to nothing nameable (`(a + b).f()`) is an untyped receiver without a name:
-only row 24 can match it.
+(`util.rs`, `util/mod.rs`, `util/index.ts`). "Same scope as `P`" means equal,
+non-empty scope lists. A receiver that normalises to nothing nameable
+(`(a + b).f()`, `xs[0].f()`) is an untyped receiver without a name: only row
+31 can match it.
 
 In the implicit-receiver languages a same-scope method shadows a free
-function of the same name: when row 4 grades some candidate strong, the free
-functions of row 3 are dropped.
+function of the same name: when row 9 grades some candidate strong, the free
+functions of rows 3–8 are dropped.
 
 Selection: rejected candidates are dropped; the best non-empty grade wins.
 Ties within a grade are narrowed by locality (same file, else same directory).
@@ -164,21 +245,29 @@ the call is left unresolved. An edge is `resolved` when it has exactly one
 strong/plausible target, otherwise `ambiguous` (drawn dimmed, marked `?`).
 
 Calls on the **base** side are only used to attach `removed` blocks to the
-blocks that used to call them.
+blocks that used to call them; they are resolved with the base side's
+definitions, imports and bindings.
 
-**Why these rows.** The first version graded every `x.f()` on a value of
-unknown type as weak. Measured on Thruster, gin, flask, express and zod
-(15 commit ranges, 190 edges read against the source), resolved edges were
-right in 96 of 96 samples, but only 33 of 94 ambiguous edges were: the rest
-were `HashMap::get`, `.into()`, `.clone()`, `os.environ.get` and the like
-landing on whichever changed method happened to share the name. Rows 17–25
-replace that single row: a declared type decides when there is one, and
-without one an edge needs evidence in the names.
+**Why these rows.** The table was measured twice on Thruster, gin, flask,
+express and zod (15 commit ranges, edges read against the source). The first
+version graded every `x.f()` on a value of unknown type as weak: resolved
+edges were right in 96 of 96 samples, but only 33 of 94 ambiguous edges
+were — the rest were `HashMap::get`, `.into()`, `.clone()`, `os.environ.get`
+and the like landing on whichever changed method shared the name. Declared
+types and name evidence (rows 24–32) removed 54 of the 56 wrong ones. The
+second measurement then went looking for wrong *resolved* edges and found 23,
+nearly all of three kinds: a bare call landing on a same-named function in an
+unrelated file while the real target was an unchanged function of the
+caller's own file, an import from a package, or the caller itself; code
+inside Rust macros read as calls; and a package qualifier being ignored
+(`http.FileSystem` taken for the repository's own `FileSystem`). Rows 1 and
+4–8, import matching, the rules on where a type comes from and the nearest
+definer exist because of those.
 
 Both failure modes are benign: a missed edge leaves the callee as its own
 root, a wrong edge shows it under an extra parent — it is still reviewed.
 The resolver is one strategy object and can later be replaced by something
-type-aware (import graph, LSP, SCIP) without touching the rest.
+type-aware (LSP, SCIP) without touching the rest.
 
 ### 1.3 Forest construction
 

@@ -104,6 +104,7 @@ final class CallRef {
     required this.endColumn,
     this.receiver,
     this.viaPath = false,
+    this.isMacro = false,
   });
 
   /// Simple name of the callee: `bar` for `foo.bar()`, `Foo::bar()`, `bar()`.
@@ -121,6 +122,10 @@ final class CallRef {
   /// conventions).
   final bool viaPath;
 
+  /// True for a macro invocation (Rust `name!(…)`). A macro invocation can
+  /// only be resolved to a macro definition, and no other call can be.
+  final bool isMacro;
+
   /// 1-based line of the callee NAME token.
   final int line;
 
@@ -131,7 +136,8 @@ final class CallRef {
 
   @override
   String toString() =>
-      '${receiver == null ? '' : '$receiver → '}$name @$line:$column';
+      '${receiver == null ? '' : '$receiver → '}$name${isMacro ? '!' : ''} '
+      '@$line:$column';
 }
 
 /// A name bound to a value in a file: a parameter, a local variable, a method
@@ -162,11 +168,86 @@ final class LocalBinding {
   /// type evident. Empty when the type is not syntactically evident, and for
   /// types that are type parameters of an enclosing definition (`T`, `C:
   /// Context`), which say nothing about the concrete type.
+  ///
+  /// A type written with a package or module qualifier keeps the qualifier,
+  /// its segments joined with `.` whatever the language's separator: `fs
+  /// http.FileSystem` → `http.FileSystem`, `f: fs::File` → `fs.File`, `x:
+  /// crate::app::App` → `crate.app.App`. The simple name is the part after
+  /// the last `.`.
   final List<String> types;
 
   @override
   String toString() =>
       '$name${types.isEmpty ? '' : ': ${types.join('<')}'} @$line';
+}
+
+/// A name that a file brings into scope from another module.
+///
+/// | Statement | [name] | [source] | [original] |
+/// |---|---|---|---|
+/// | JS/TS `import {a} from './m'` | `a` | `./m` | `a` |
+/// | `import {a as b} from './m'` | `b` | `./m` | `a` |
+/// | `import d from './m'` | `d` | `./m` | `default` |
+/// | `import * as ns from './m'`, `import m = require('./m')` | `ns`, `m` | `./m` | null |
+/// | `const m = require('./m')` | `m` | `./m` | null |
+/// | `const {a, b: c} = require('./m')` | `a`, `c` | `./m` | `a`, `b` |
+/// | Python `import a.b` | `a` | `a` | null |
+/// | `import a.b as m` | `m` | `a.b` | null |
+/// | `from a.b import f`, `from a.b import f as g` | `f`, `g` | `a.b` | `f` |
+/// | `from . import x`, `from ..m import f` | `x`, `f` | `.`, `..m` | `x`, `f` |
+/// | `from a import *` | `*` | `a` | null |
+/// | Go `import "net/http"` | `http` | `net/http` | null |
+/// | `import h "net/http"` | `h` | `net/http` | null |
+/// | `import . "x/y"` | `*` | `x/y` | null |
+/// | Rust `use a::b::f;`, `use a::b::f as g;` | `f`, `g` | `a::b` | `f` |
+/// | `use a::b::{f, c::d};` | `f`, `d` | `a::b`, `a::b::c` | `f`, `d` |
+/// | `use a::b::{self};` | `b` | `a` | `b` |
+/// | `use a::b::*;` | `*` | `a::b` | null |
+/// | `use a;`, `extern crate a;` | `a` | (empty) | `a` |
+/// | Dart `import 'package:p/x.dart' as x;` | `x` | `package:p/x.dart` | null |
+///
+/// Imports that bind no name are not listed: `import './m'`, Go `import _
+/// "x"`, Dart imports without a prefix. Re-exports that also bind the name
+/// locally (Rust `pub use`) are. Imports anywhere in the file are listed,
+/// including those inside functions and inline modules.
+///
+/// The default name of a Go import is the last segment of its path, or the
+/// one before it when the last is a major version (`github.com/x/y/v2` →
+/// `y`), without a `.vN` suffix (`gopkg.in/yaml.v3` → `yaml`).
+final class ImportRef {
+  const ImportRef({
+    required this.name,
+    required this.source,
+    required this.line,
+    this.original,
+  });
+
+  /// The wildcard [name] of an import that brings every public name of the
+  /// module into scope.
+  static const wildcard = '*';
+
+  /// The name bound in this file, or [wildcard].
+  final String name;
+
+  /// The module the name comes from, as written, without quotes.
+  final String source;
+
+  /// For an import of one member of [source]: the member's name there
+  /// (`default` for a JS default import). Null when [name] is bound to the
+  /// module itself, and for a wildcard.
+  final String? original;
+
+  /// 1-based line of the import.
+  final int line;
+
+  /// Whether this import brings every public name of [source] into scope.
+  bool get isWildcard => name == wildcard;
+
+  @override
+  String toString() {
+    final member = original == null || original == name ? '' : '#$original';
+    return '$name ← $source$member @$line';
+  }
 }
 
 /// Everything the analyzer extracted from one version of one file.
@@ -176,6 +257,8 @@ final class FileSymbols {
     required this.defs,
     required this.calls,
     this.bindings = const [],
+    this.imports = const [],
+    this.package,
     this.hasErrors = false,
   });
 
@@ -191,6 +274,13 @@ final class FileSymbols {
 
   /// In source order. May list the same name several times.
   final List<LocalBinding> bindings;
+
+  /// In source order.
+  final List<ImportRef> imports;
+
+  /// The package the file declares itself part of, where the language has
+  /// such a clause: `gin` for Go `package gin`. Null otherwise.
+  final String? package;
 
   /// True when the syntax tree contains ERROR / MISSING nodes. Results are
   /// still usable, just possibly incomplete.
