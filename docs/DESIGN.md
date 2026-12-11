@@ -175,6 +175,13 @@ When the module an import names exactly is one of the parsed files and
 defines the name itself, only that definition qualifies; if it is unchanged
 there, the call targets unchanged code and has no edge.
 
+Rust macros are a special case: `#[macro_export]` puts a macro at the crate
+root whatever file defines it, and macros are commonly re-exported from a
+companion crate (`thruster::m` is `thruster_proc::m`), so the path of a macro
+import says little about the file. For a macro invocation, `use crate::name`
+is an exact match for a macro of that name anywhere, and any other path
+outside the standard library is at least a near match.
+
 A near match is a guess — nothing shows that the module really re-exports
 the name — so it is never better than weak. A definition marked private (a
 JS/TS top-level definition that its module does not export) cannot be reached
@@ -285,6 +292,21 @@ inside Rust macros read as calls; and a package qualifier being ignored
 (`http.FileSystem` taken for the repository's own `FileSystem`). Rows 1 and
 4–8, import matching, the rules on where a type comes from and the nearest
 definer exist because of those.
+
+A third measurement confirmed those fixes (22 of the 23 gone) and caught a
+mistake made along the way: grading a near import match as plausible linked
+`z.record()` to an unexported helper that happened to be called `record`, and
+made every `test("string", …)` a target of `z.string()`. Hence near is weak,
+test cases are never candidates, and unexported definitions are out of reach.
+
+On the final version, 203 resolved edges read against the source in the 15
+ranges were all correct (173 carried over from earlier rounds, 30 drawn at
+random), and of 63 ambiguous edges 60 were correct, 2 trivially so and 1
+wrong. What remains is mostly under-grading: a name re-exported by a package
+(`from flask import Flask`, defined in `flask/app.py`) is only a near match,
+so those correct edges are drawn as guesses. Following re-exports through the
+file that makes them would settle both that and the remaining false
+candidates (§4).
 
 Both failure modes are benign: a missed edge leaves the callee as its own
 root, a wrong edge shows it under an extra parent — it is still reviewed.
@@ -489,8 +511,10 @@ block.
 - Whole-repository indexing to bridge call paths through unchanged code and to
   show unchanged callers of a changed function (impact).
 - Reference edges for types and constants.
+- Following re-exports: reading the (usually unchanged) module an import
+  names — `index.ts`, `__init__.py`, `lib.rs` — to see whether it really
+  re-exports the name, instead of guessing from the directory.
 - Type-aware resolution: the types of fields and of expressions
-  (`self.client.get()`, `make().run()`), type aliases, re-exports followed
-  through the files that make them, generic dispatch.
+  (`self.client.get()`, `make().run()`), type aliases, generic dispatch.
 - Resolving threads, suggestions, pending reviews stored on GitHub (GraphQL).
 - Web and mobile targets.
