@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:ygg_sources/ygg_sources.dart';
 
 import 'src/app/app_services.dart';
 import 'src/app/launch.dart';
@@ -42,6 +43,7 @@ Future<void> main(List<String> args) async {
     github: github,
     store: store,
     createSession: liveSessionFactory(store),
+    entire: const EntireCli(),
   );
   runApp(YggdrasilApp(services: services, initialReview: initial));
   await auth.resolve();

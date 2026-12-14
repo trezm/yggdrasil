@@ -42,7 +42,8 @@ final class SubmitSucceeded extends SubmitState {
 /// The code host rejected the review or could not be reached. Drafts and the
 /// body are kept.
 final class SubmitFailed extends SubmitState {
-  const SubmitFailed(this.error);
+  const SubmitFailed(this.error, {this.partial = false});
+  final bool partial;
 
   final ErrorText error;
 }

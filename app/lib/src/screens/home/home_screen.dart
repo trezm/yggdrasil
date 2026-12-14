@@ -8,6 +8,7 @@ import '../../widgets/common/section_card.dart';
 import '../../widgets/common/theme_toggle_button.dart';
 import '../review/review_screen.dart';
 import 'account_section.dart';
+import 'entire_card.dart';
 import 'open_local_card.dart';
 import 'open_pull_request_card.dart';
 import 'recent_card.dart';
@@ -66,6 +67,8 @@ class _HomeScreenState extends State<HomeScreen> {
     ];
     final right = [
       ReviewRequestsCard(onOpen: _open, now: widget.now),
+      if (services.entire case final entire?)
+        EntireCard(access: entire, onOpen: _open),
       RecentCard(
         recent: _recent,
         onOpen: _open,
@@ -121,7 +124,12 @@ class _HomeScreenState extends State<HomeScreen> {
                         children: cards,
                       );
                       if (constraints.maxWidth < 860) {
-                        return column([...left, ...right]);
+                        return column([
+                          left.first,
+                          ...right.take(right.length - 1),
+                          ...left.skip(1),
+                          right.last,
+                        ]);
                       }
                       return Row(
                         crossAxisAlignment: CrossAxisAlignment.start,

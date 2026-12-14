@@ -3,6 +3,7 @@ library;
 
 import 'package:args/args.dart';
 import 'package:ygg_core/model.dart';
+import 'package:ygg_sources/ygg_sources.dart';
 
 /// Exit code for a malformed command line (`EX_USAGE` of sysexits.h).
 const exitUsage = 64;
@@ -46,6 +47,11 @@ final class PullRequestTarget extends Target {
 
   /// The pull request from `--pr`.
   final PullRequestRef pullRequest;
+}
+
+final class EntireTarget extends Target {
+  const EntireTarget(this.change);
+  final EntireChangeRef change;
 }
 
 /// The parsed command line of `ygg tree`.
@@ -126,6 +132,11 @@ ArgParser _treeParser() => ArgParser()
     negatable: false,
     help: 'Print counts and per-stage timings.',
   )
+  ..addOption(
+    'entire',
+    valueHelp: 'change-url',
+    help: 'Analyse an Entire Change using the signed-in Entire CLI.',
+  )
   ..addFlag('no-color', negatable: false, help: 'Never use ANSI colours.')
   ..addFlag('help', abbr: 'h', negatable: false, help: 'Show this help.');
 
@@ -137,6 +148,8 @@ Usage:
       <head> defaults to HEAD, <base> to the repository's default branch.
   ygg tree --pr <url | owner/repo#n> [--repo <clone>] [options]
       Call trees of a GitHub pull request.
+  ygg tree --entire <change-url> [options]
+      Call trees of an Entire Change.
 
 Options:
 ${_treeParser().usage}''';
@@ -165,7 +178,17 @@ Command parseCommand(List<String> arguments) {
   }
   final Target target;
   final pr = results.option('pr');
-  if (pr != null) {
+  final entire = results.option('entire');
+  if (entire != null) {
+    if (pr != null || repo != null || positional.isNotEmpty) {
+      throw const UsageError(
+        '--entire takes a Change URL without --pr, --repo or revisions.',
+      );
+    }
+    final ref = EntireChangeRef.tryParse(entire);
+    if (ref == null) throw const UsageError('Expected an Entire Change URL.');
+    target = EntireTarget(ref);
+  } else if (pr != null) {
     if (positional.isNotEmpty) {
       throw const UsageError('Revisions cannot be combined with --pr.');
     }

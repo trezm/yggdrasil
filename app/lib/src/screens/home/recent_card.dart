@@ -39,12 +39,11 @@ class RecentCard extends StatelessWidget {
                   ListTile(
                     dense: true,
                     contentPadding: const EdgeInsets.only(left: 4),
-                    leading: Icon(
-                      r.spec is PullRequestSpec
-                          ? Icons.merge_type
-                          : Icons.folder_outlined,
-                      size: 18,
-                    ),
+                    leading: Icon(switch (r.spec) {
+                      PullRequestSpec() => Icons.merge_type,
+                      EntireSpec() => Icons.account_tree_outlined,
+                      _ => Icons.folder_outlined,
+                    }, size: 18),
                     title: Text(
                       r.title,
                       maxLines: 1,
@@ -73,6 +72,8 @@ class RecentCard extends StatelessWidget {
     PullRequestSpec(:final clonePath) =>
       clonePath == null ? spec.label : '${spec.label} (local clone)',
     LocalRangeSpec(:final base, :final head) => '${spec.label} · $base..$head',
+    EntireSpec(:final change) =>
+      '${spec.label} · ${change.project} · Trail #${change.trail}',
     SampleSpec() => spec.label,
   };
 }

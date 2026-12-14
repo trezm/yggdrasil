@@ -49,6 +49,26 @@ void write(String dir, String path, String text) => File('$dir/$path')
   ..writeAsStringSync(text);
 
 void main() {
+  test('Entire URLs select the Entire loader and exclude other sources', () {
+    const url = 'https://entire.com/et/tools/-/trails/4/changes/viewer/7';
+    final parsed = parseCommand(['tree', '--entire', url]) as TreeCommand;
+    expect((parsed.options.target as EntireTarget).change.url, url);
+    for (final other in [
+      ['--pr', 'o/r#1'],
+      ['--repo', 'folder'],
+      ['main'],
+    ]) {
+      expect(
+        () => parseCommand(['tree', '--entire', url, ...other]),
+        throwsA(isA<UsageError>()),
+      );
+    }
+    expect(
+      () => parseCommand(['tree', '--entire', 'https://fake.example']),
+      throwsA(isA<UsageError>()),
+    );
+  });
+
   late Directory temp;
   late String repo;
 

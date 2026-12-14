@@ -15,6 +15,7 @@ Usage:
                                                 review a pull request
   yggdrasil --repo <path> [--base <rev>] [--head <rev>]
                                                 review a local range
+  yggdrasil <entire-change-url>                 review an Entire Change
   yggdrasil --sample                            open the demo review''';
 
 /// What the arguments ask for.
@@ -106,6 +107,14 @@ LaunchRequest parseLaunchArguments(List<String> args) {
           );
   }
   if (pr != null) {
+    if (EntireSpec.tryParse(pr) case final spec?) {
+      if (repo != null || head != null || base != null) {
+        return const LaunchError(
+          'An Entire Change URL takes no local Git options.',
+        );
+      }
+      return LaunchReview(spec);
+    }
     final ref = PullRequestRef.tryParse(pr);
     if (ref == null) {
       return LaunchError(

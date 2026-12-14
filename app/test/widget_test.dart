@@ -9,7 +9,7 @@ void main() {
     await pumpApp(tester, fakeAppServices());
     await tester.pumpAndSettle();
     expect(find.text('Yggdrasil'), findsOneWidget);
-    expect(find.text('Open pull request'), findsOneWidget);
+    expect(find.text('Open a review'), findsOneWidget);
     expect(find.text('Open local repository'), findsOneWidget);
     expect(find.text('Sign in'), findsOneWidget);
   });

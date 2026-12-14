@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:material_ui/material_ui.dart';
 import 'package:ygg_core/model.dart';
 
@@ -31,6 +34,8 @@ class BlockDiffView extends StatefulWidget {
     this.drafts = const [],
     this.comments = const [],
     this.allowCommentsOutsideHunks = false,
+    this.headOnly = false,
+    this.revealThread,
     this.onOpenBlock,
     this.onAddDraft,
     this.onUpdateDraft,
@@ -63,6 +68,11 @@ class BlockDiffView extends StatefulWidget {
 
   /// Allows comments on rows outside hunks (local reviews).
   final bool allowCommentsOutsideHunks;
+  final bool headOnly;
+
+  /// An explicit jump from the thread list, including repeated jumps to
+  /// the same finding. Normal rebuilds leave the user's scroll offset alone.
+  final ({int id, int request})? revealThread;
 
   /// Called with the target block id when a call-site link is activated.
   final ValueChanged<String>? onOpenBlock;
@@ -106,6 +116,7 @@ class _BlockDiffViewState extends State<BlockDiffView> {
 
   /// Inclusive row range of the open composer, and the row it grows from.
   (int, int)? _range;
+  bool _pendingReveal = false;
   int? _rangeOrigin;
   bool _dragging = false;
   String? _editingDraft;
@@ -114,12 +125,16 @@ class _BlockDiffViewState extends State<BlockDiffView> {
   void initState() {
     super.initState();
     _model = _buildModel();
+    _pendingReveal = widget.revealThread != null;
     _horizontal.addListener(() => _hOffset.value = _horizontal.offset);
   }
 
   @override
   void didUpdateWidget(BlockDiffView old) {
     super.didUpdateWidget(old);
+    if (widget.revealThread != old.revealThread) {
+      _pendingReveal = widget.revealThread != null;
+    }
     if (old.block.id != widget.block.id || old.diff != widget.diff) {
       _range = null;
       _rangeOrigin = null;
@@ -157,6 +172,7 @@ class _BlockDiffViewState extends State<BlockDiffView> {
     drafts: widget.drafts,
     comments: widget.comments,
     allowCommentsOutsideHunks: widget.allowCommentsOutsideHunks,
+    headOnly: widget.headOnly,
   );
 
   void _openComposer(int row) {
@@ -206,6 +222,7 @@ class _BlockDiffViewState extends State<BlockDiffView> {
     reply.update(sending: true, clearError: true);
     try {
       await widget.onReply!(rootId, body);
+      if (!mounted) return;
       reply.text.clear();
       reply.update(open: false, sending: false);
     } on Object catch (e) {
@@ -245,6 +262,16 @@ class _BlockDiffViewState extends State<BlockDiffView> {
       attached: attached,
       expandedRuns: _expandedRuns,
     );
+    if (_pendingReveal) {
+      _pendingReveal = false;
+      final target = widget.revealThread;
+      for (final entry in _model.threadsByRow.entries) {
+        if (entry.value.any((thread) => thread.root.id == target?.id)) {
+          _revealRow(items, entry.key);
+          break;
+        }
+      }
+    }
     final digits = _model.maxLineNumber.toString().length.clamp(3, 7);
     final metrics = GutterMetrics(
       lineNumberWidth: digits * _charWidth(codeTextStyle(fontSize: 11.5)) + 14,
@@ -284,6 +311,57 @@ class _BlockDiffViewState extends State<BlockDiffView> {
         );
       },
     );
+  }
+
+  // A distant row is not built yet. Jump by visible row count (collapsed
+  // runs are a single item), then align the actual mounted row. Other
+  // threads have variable height, so refine from the nearest mounted row.
+  void _revealRow(List<DiffItem> items, int row) {
+    final request = widget.revealThread;
+    final diff = widget.diff;
+    final positions = <int, int>{
+      for (final (i, item) in items.indexed)
+        if (item is RowItem) item.row: i,
+    };
+    final target = positions[row];
+    if (target == null) return;
+    void align(int attempts) {
+      if (!mounted ||
+          !_vertical.hasClients ||
+          request != widget.revealThread ||
+          diff != widget.diff) {
+        return;
+      }
+      final offset = _vertical.position;
+      final box = _rowContexts[row]?.findRenderObject();
+      if (box != null && box.attached) {
+        unawaited(offset.ensureVisible(box, alignment: 0.18));
+        return;
+      }
+      if (attempts == 0) return;
+      var estimate = target * kCodeRowHeight;
+      var distance = items.length;
+      for (final entry in _rowContexts.entries) {
+        final index = positions[entry.key];
+        if (index == null || (index - target).abs() >= distance) continue;
+        final object = entry.value.findRenderObject();
+        if (object == null || !object.attached) continue;
+        distance = (index - target).abs();
+        final viewport = RenderAbstractViewport.of(object);
+        estimate =
+            viewport.getOffsetToReveal(object, 0).offset +
+            (target - index) * kCodeRowHeight;
+      }
+      final next = (estimate - offset.viewportDimension * 0.18).clamp(
+        0.0,
+        offset.maxScrollExtent,
+      );
+      if ((offset.pixels - next).abs() < 0.5) return;
+      offset.jumpTo(next);
+      WidgetsBinding.instance.addPostFrameCallback((_) => align(attempts - 1));
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) => align(6));
   }
 
   void _onPointerSignal(PointerSignalEvent event) {
@@ -375,7 +453,11 @@ class _BlockDiffViewState extends State<BlockDiffView> {
           : _model.threadCoveredRows.contains(index)
           ? Theme.of(context).colorScheme.outline
           : null,
-      notCommentableReason: commentingEnabled ? kNotCommentableMessage : null,
+      notCommentableReason: !commentingEnabled
+          ? null
+          : widget.headOnly && row.side == DiffSide.base
+          ? 'Entire comments must be on the new side of the diff'
+          : kNotCommentableMessage,
       actions: !canComment
           ? null
           : RowCommentActions(
@@ -403,7 +485,7 @@ class _BlockDiffViewState extends State<BlockDiffView> {
           reply: _reply(t.root.id),
           now: now,
           onTapLink: widget.onTapLink,
-          onSubmitReply: widget.onReply == null
+          onSubmitReply: widget.onReply == null || !t.root.canReply
               ? null
               : (body) => _sendReply(t.root.id, body),
         ),

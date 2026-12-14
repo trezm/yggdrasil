@@ -18,7 +18,11 @@ final class AnchoredRow {
 final class CommentIndex {
   /// With [allowOutsideHunks] every numbered row is commentable (local
   /// reviews); otherwise only rows inside a hunk are (GitHub's rule).
-  CommentIndex(ReviewAnalysis analysis, {required bool allowOutsideHunks}) {
+  CommentIndex(
+    ReviewAnalysis analysis, {
+    required bool allowOutsideHunks,
+    bool headOnly = false,
+  }) {
     for (final MapEntry(key: blockId, value: diff) in analysis.diffs.entries) {
       final block = analysis.graph.blocks[blockId];
       if (block == null) continue;
@@ -29,7 +33,9 @@ final class CommentIndex {
         final slot = AnchoredRow(
           blockId,
           i,
-          commentable: row.inHunk || allowOutsideHunks,
+          commentable:
+              (!headOnly || row.side == DiffSide.head) &&
+              (row.inHunk || allowOutsideHunks),
         );
         final key = _key(block.path, row.side, line);
         final existing = _rows[key];

@@ -67,6 +67,7 @@ class FakeGitHubAccess implements GitHubAccess {
 /// Services with fakes; [createSession] must be given for review screens.
 AppServices fakeAppServices({
   FakeGitHubAccess? github,
+  EntireAccess? entire,
   TokenStore? tokens,
   SessionStore? store,
   SessionFactory? createSession,
@@ -85,6 +86,7 @@ AppServices fakeAppServices({
       clientId: clientId,
     ),
     github: access,
+    entire: entire,
     store: store ?? MemorySessionStore(),
     createSession:
         createSession ??

@@ -86,6 +86,8 @@ final class YggCli {
           err.writeln('ygg: ${e.message}');
         } on GitException catch (e) {
           err.writeln('ygg: ${_gitMessage(e)}');
+        } on EntireException catch (e) {
+          err.writeln('ygg: $e');
         } on GitHubException catch (e) {
           err.writeln('ygg: $e');
         }
@@ -94,7 +96,7 @@ final class YggCli {
   }
 
   Future<void> _tree(TreeOptions options) async {
-    final client = options.target is PullRequestTarget ? _httpClient() : null;
+    final client = options.target is! LocalTarget ? _httpClient() : null;
     final analyzer = _analyzer();
     try {
       final source = await _source(options, client);
@@ -128,6 +130,12 @@ final class YggCli {
 
   Future<ChangeSource> _source(TreeOptions options, http.Client? client) async {
     switch (options.target) {
+      case EntireTarget(:final change):
+        return EntireChangeSource(
+          client!,
+          change,
+          cli: EntireCli(runner: runner),
+        );
       case LocalTarget(:final base, :final head):
         final repo = await _repository(options.repo ?? workingDirectory);
         final baseRev = base ?? repo.defaultBase;

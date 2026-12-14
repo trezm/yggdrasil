@@ -12,6 +12,7 @@ class ReviewTopBar extends StatelessWidget {
     required this.themeMode,
     required this.onOpenUrl,
     required this.onShowWarnings,
+    required this.onShowThreads,
     required this.onFinish,
   });
 
@@ -19,6 +20,7 @@ class ReviewTopBar extends StatelessWidget {
   final ValueNotifier<ThemeMode> themeMode;
   final ValueChanged<String> onOpenUrl;
   final VoidCallback onShowWarnings;
+  final VoidCallback onShowThreads;
 
   /// "Finish review" (pull requests) or "Export" (local reviews).
   final VoidCallback onFinish;
@@ -30,6 +32,7 @@ class ReviewTopBar extends StatelessWidget {
     final info = session.analysis?.info;
     final warnings = session.warnings.length;
     final drafts = session.drafts.length;
+    final count = session.comments.where((c) => c.inReplyToId == null).length;
     final orphaned = session.orphanedDrafts.length;
     // Pull requests accept comments on changed lines only; local reviews on
     // any line still in the diff.
@@ -53,14 +56,20 @@ class ReviewTopBar extends StatelessWidget {
             onPressed: () => Navigator.of(context).maybePop(),
           ),
           const SizedBox(width: 4),
-          Text(
-            session.spec.label,
-            style: theme.textTheme.titleSmall?.copyWith(
-              fontWeight: FontWeight.w700,
+          Flexible(
+            fit: FlexFit.loose,
+            child: Text(
+              session.spec.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
           const SizedBox(width: 12),
           Expanded(
+            flex: 2,
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -89,9 +98,24 @@ class ReviewTopBar extends StatelessWidget {
               ],
             ),
           ),
+          if (session.isEntire && info != null)
+            IconButton(
+              tooltip: 'Entire comments and agent findings',
+              icon: session.commentsLoading
+                  ? const SizedBox.square(
+                      dimension: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Badge(
+                      isLabelVisible: count > 0,
+                      label: Text('$count'),
+                      child: const Icon(Icons.forum_outlined),
+                    ),
+              onPressed: onShowThreads,
+            ),
           if (info?.url case final url?)
             IconButton(
-              tooltip: 'Open on GitHub',
+              tooltip: session.isEntire ? 'Open on Entire' : 'Open on GitHub',
               icon: const Icon(Icons.open_in_new),
               onPressed: () => onOpenUrl(url),
             ),

@@ -1,5 +1,5 @@
-/// The `ygg` command-line front end: prints the call trees of a change set
-/// (two local revisions or a GitHub pull request) as text or JSON.
+/// The `ygg` command-line tool prints call trees for local Git ranges,
+/// GitHub pull requests and Entire Changes as text or JSON.
 library;
 
 export 'src/cli.dart' show CliFailure, YggCli, tokenVariables;
@@ -8,6 +8,7 @@ export 'src/options.dart'
     show
         Command,
         HelpCommand,
+        EntireTarget,
         LocalTarget,
         PullRequestTarget,
         Target,

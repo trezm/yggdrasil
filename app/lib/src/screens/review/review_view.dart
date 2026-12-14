@@ -10,6 +10,7 @@ import '../../widgets/forest/forest_controller.dart';
 import '../../widgets/forest/forest_view.dart';
 import '../../widgets/review/submit_review_dialog.dart';
 import 'block_pane.dart';
+import 'entire_threads.dart';
 import 'export_dialog.dart';
 import 'review_banners.dart';
 import 'review_dialogs.dart';
@@ -33,6 +34,7 @@ class _ReviewViewState extends State<ReviewView> {
   final _screenFocus = FocusNode(debugLabel: 'review');
   final _filterFocus = FocusNode(debugLabel: 'filter');
   ForestController? _forest;
+  ({int id, int request})? _revealThread;
   ReviewAnalysis? _forestOf;
   SubmitState _lastSubmit = const SubmitIdle();
 
@@ -96,9 +98,11 @@ class _ReviewViewState extends State<ReviewView> {
                 : SnackBarAction(label: 'Open', onPressed: () => _openUrl(url)),
           ),
         );
-      case SubmitFailed(:final error):
+      case SubmitFailed(:final error, :final partial):
         _session.acknowledgeSubmit();
-        if (await showSubmitFailedDialog(context, error) == true && mounted) {
+        if (await showSubmitFailedDialog(context, error, partial: partial) ==
+                true &&
+            mounted) {
           await _signIn();
         }
       case SubmitIdle() || SubmitInProgress():
@@ -155,7 +159,12 @@ class _ReviewViewState extends State<ReviewView> {
     final result = await showSubmitReviewDialog(
       context,
       pendingCount: _session.postableDrafts.length,
-      canApprove: me == null || author == null || me != author,
+      canApprove: _session.isEntire
+          ? _session.analysis?.info.approvalRestriction == null
+          : me == null || author == null || me != author,
+      entire: _session.isEntire,
+      account: _session.entireAccount,
+      restriction: _session.analysis?.info.approvalRestriction,
       initialBody: _session.reviewBody,
     );
     if (result == null) return;
@@ -202,6 +211,23 @@ class _ReviewViewState extends State<ReviewView> {
               session: _session,
               themeMode: services.themeMode,
               onOpenUrl: _openUrl,
+              onShowThreads: () async {
+                final comment = await showDialog<ReviewComment>(
+                  context: context,
+                  builder: (_) =>
+                      EntireThreads(session: _session, onTapLink: _openUrl),
+                );
+                if (!mounted || comment == null) return;
+                final block = _session.blockFor(comment);
+                if (block == null) return;
+                setState(
+                  () => _revealThread = (
+                    id: comment.id,
+                    request: (_revealThread?.request ?? 0) + 1,
+                  ),
+                );
+                _openBlock(block);
+              },
               onShowWarnings: () =>
                   showWarningsDialog(context, _session.warnings),
               onFinish: _finish,
@@ -294,6 +320,7 @@ class _ReviewViewState extends State<ReviewView> {
           : BlockPane(
               session: _session,
               blockId: selected,
+              revealThread: _revealThread,
               onOpenBlock: _openBlock,
               onTapLocation: _copyLocation,
               onTapLink: _openUrl,

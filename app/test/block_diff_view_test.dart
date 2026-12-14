@@ -213,6 +213,55 @@ void main() {
     expect(tester.getTopLeft(_code('xxxx')).dx, codeBefore.dx - 150);
   });
 
+  testWidgets('jumps directly to a finding in a long virtualised function', (
+    tester,
+  ) async {
+    useDesktopWindow(tester);
+    final diff = BlockDiff(
+      blockId: syntheticBlock.id,
+      fingerprint: 'long',
+      rows: [
+        for (var i = 1; i <= 1800; i++)
+          DiffRow(
+            kind: DiffRowKind.added,
+            text: 'line $i;',
+            headLine: i,
+            inHunk: true,
+          ),
+      ],
+    );
+    final comments = [
+      for (final i in [12, 25, 1480])
+        ReviewComment(
+          id: i,
+          path: syntheticBlock.path,
+          anchor: CommentAnchor(
+            path: syntheticBlock.path,
+            side: DiffSide.head,
+            line: i,
+          ),
+          author: const ReviewUser(login: 'reviewer'),
+          body: 'Finding $i',
+          createdAt: DateTime.utc(2026),
+        ),
+    ];
+    Widget view(int request) => harness(
+      BlockDiffView(
+        block: syntheticBlock,
+        diff: diff,
+        comments: comments,
+        revealThread: request == 0 ? null : (id: 1480, request: request),
+      ),
+    );
+    await tester.pumpWidget(view(0));
+    expect(_code('line 1480;'), findsNothing);
+    await tester.pumpWidget(view(1));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('thread-1480')), findsOneWidget);
+    expect(tester.getTopLeft(_code('line 1480;')).dy, inInclusiveRange(0, 450));
+    expect(find.byType(DiffCodeRow).evaluate().length, lessThan(80));
+  });
+
   testWidgets('stays virtualised for a 3,000-row block', (tester) async {
     useDesktopWindow(tester, size: const Size(1200, 900));
     final diff = BlockDiff(

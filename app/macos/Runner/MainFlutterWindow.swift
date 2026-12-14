@@ -10,6 +10,11 @@ class MainFlutterWindow: NSWindow {
       setenv("GH_CONFIG_DIR", String(cString: home) + "/.config/gh", 0)
     }
 
+    // Only the Entire subprocess needs the real home and its CLI context.
+    if let home = getpwuid(getuid())?.pointee.pw_dir {
+      setenv("YGG_ENTIRE_HOME", home, 1)
+    }
+
     let flutterViewController = FlutterViewController()
     let windowFrame = self.frame
     self.contentViewController = flutterViewController

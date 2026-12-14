@@ -14,10 +14,12 @@ final class DiffModel {
     required List<DraftComment> drafts,
     required List<ReviewComment> comments,
     required bool allowCommentsOutsideHunks,
+    bool headOnly = false,
   }) : locator = RowLocator(rows) {
     commentable = [
       for (final r in rows)
-        r.kind != DiffRowKind.gap &&
+        (!headOnly || r.side == DiffSide.head) &&
+            r.kind != DiffRowKind.gap &&
             r.line != null &&
             (r.inHunk || allowCommentsOutsideHunks),
     ];

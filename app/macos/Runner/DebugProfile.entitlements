@@ -16,11 +16,22 @@
 		<string>/usr/local/bin/gh</string>
 		<string>/usr/local/Cellar/gh/</string>
 		<string>/opt/local/bin/gh</string>
+		<string>/opt/homebrew/bin/entire</string>
+		<string>/opt/homebrew/Caskroom/entire/</string>
+		<string>/usr/local/bin/entire</string>
+		<string>/usr/local/Caskroom/entire/</string>
 	</array>
 	<key>com.apple.security.temporary-exception.files.home-relative-path.read-only</key>
 	<array>
 		<string>/.config/gh/config.yml</string>
 		<string>/.config/gh/hosts.yml</string>
+		<string>/.local/bin/entire</string>
+		<string>/.config/entire/</string>
+	</array>
+	<!-- The CLI opens the lock for writing even when reading its login. -->
+	<key>com.apple.security.temporary-exception.files.home-relative-path.read-write</key>
+	<array>
+		<string>/.config/entire/contexts.json.lock</string>
 	</array>
 	<key>com.apple.security.cs.allow-jit</key>
 	<true/>

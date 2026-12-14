@@ -73,6 +73,7 @@ final class ChangeSetInfo {
     this.url,
     this.pullRequest,
     this.isDraft = false,
+    this.approvalRestriction,
     this.state,
   });
 
@@ -97,6 +98,9 @@ final class ChangeSetInfo {
   /// Null for local (non pull request) change sets.
   final PullRequestRef? pullRequest;
   final bool isDraft;
+
+  /// Why the host will not currently accept approval from this user.
+  final String? approvalRestriction;
 
   /// `open`, `closed`, `merged`; null for local change sets.
   final String? state;

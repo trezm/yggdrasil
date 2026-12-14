@@ -21,6 +21,8 @@ ChangeSource createChangeSource(ReviewTarget target, http.Client client) {
           : ClonedPullRequestSource(api, pullRequest, clonePath);
     case LocalRangeSpec(:final repoPath, :final base, :final head):
       return LocalGitChangeSource(repoPath, base: base, head: head);
+    case EntireSpec(:final change):
+      return EntireChangeSource(client, change);
     case SampleSpec():
       throw ArgumentError.value(target, 'target', 'has no change source');
   }

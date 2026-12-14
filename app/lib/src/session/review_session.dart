@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:ygg_core/model.dart';
+import 'package:ygg_sources/ygg_sources.dart';
 
 import 'analysis_loader.dart';
 import 'comment_index.dart';
@@ -52,6 +53,7 @@ class ReviewSession extends ChangeNotifier {
   String _body = '';
 
   List<ReviewComment> _comments = const [];
+  int _commentsGeneration = 0;
   bool _commentsLoading = false;
   ErrorText? _commentsError;
   String? _saveError;
@@ -81,8 +83,15 @@ class ReviewSession extends ChangeNotifier {
   /// Whether a load runs while a previous analysis is shown.
   bool get isReloading => _phase == LoadPhase.loading && _analysis != null;
 
-  /// Whether this review can be submitted to a code host (pull requests and
-  /// the demo); local reviews are exported instead.
+  bool get isEntire => spec is EntireSpec;
+  String? get entireAccount => switch (services.backend) {
+    EntireReviewBackend(:final account) => account,
+    _ => null,
+  };
+  String? blockFor(ReviewComment comment) =>
+      comment.anchor == null ? null : _index?.blockOf(comment.anchor!);
+
+  /// Remote reviews can be submitted. Local Git ranges are exported.
   bool get hasBackend => services.backend != null;
 
   /// Whether lines outside hunks accept comments (local reviews).
@@ -164,10 +173,14 @@ class ReviewSession extends ChangeNotifier {
   }
 
   void _setAnalysis(ReviewAnalysis analysis) {
+    if (isEntire && _analysis?.info.headSha != analysis.info.headSha) {
+      _comments = const [];
+    }
     _analysis = analysis;
     _index = CommentIndex(
       analysis,
       allowOutsideHunks: allowCommentsOutsideHunks,
+      headOnly: isEntire,
     );
     _files = {for (final f in analysis.files) f.path: f};
     _highlights.clear();
@@ -341,15 +354,16 @@ class ReviewSession extends ChangeNotifier {
   Future<void> loadComments() async {
     final backend = services.backend;
     if (backend == null || _disposed) return;
+    final generation = ++_commentsGeneration;
     _commentsLoading = true;
     _notify();
     try {
       final comments = await backend.listComments();
-      if (_disposed) return;
+      if (_disposed || generation != _commentsGeneration) return;
       _comments = comments;
       _commentsError = null;
     } on Object catch (e) {
-      if (_disposed) return;
+      if (_disposed || generation != _commentsGeneration) return;
       _commentsError = describeError(e, secret: target.token);
     }
     _commentsLoading = false;
@@ -410,7 +424,16 @@ class ReviewSession extends ChangeNotifier {
       unawaited(loadComments());
     } on Object catch (e) {
       if (_disposed) return;
-      _submit = SubmitFailed(describeError(e, secret: target.token));
+      if (e is EntireDecisionFailed) {
+        _drafts.removeWhere(sent.contains);
+        _changed();
+        _flush();
+        unawaited(loadComments());
+      }
+      _submit = SubmitFailed(
+        describeError(e, secret: target.token),
+        partial: e is EntireDecisionFailed,
+      );
       _notify();
     }
   }

@@ -8,12 +8,18 @@ Future<(ReviewEvent, String)?> showSubmitReviewDialog(
   BuildContext context, {
   required int pendingCount,
   bool canApprove = true,
+  bool entire = false,
+  String? account,
+  String? restriction,
   String initialBody = '',
 }) => showDialog<(ReviewEvent, String)>(
   context: context,
   builder: (context) => SubmitReviewDialog(
     pendingCount: pendingCount,
     canApprove: canApprove,
+    entire: entire,
+    account: account,
+    restriction: restriction,
     initialBody: initialBody,
   ),
 );
@@ -38,6 +44,9 @@ class SubmitReviewDialog extends StatefulWidget {
     super.key,
     required this.pendingCount,
     this.canApprove = true,
+    this.entire = false,
+    this.account,
+    this.restriction,
     this.initialBody = '',
   });
 
@@ -46,6 +55,9 @@ class SubmitReviewDialog extends StatefulWidget {
 
   /// False e.g. for the author's own pull request.
   final bool canApprove;
+  final bool entire;
+  final String? account;
+  final String? restriction;
   final String initialBody;
 
   @override
@@ -79,7 +91,8 @@ class _SubmitReviewDialogState extends State<SubmitReviewDialog> {
         ? 'No pending comments'
         : '$n pending comment${n == 1 ? '' : 's'} will be submitted';
     return AlertDialog(
-      title: const Text('Finish your review'),
+      scrollable: true,
+      title: Text(widget.entire ? 'Review on Entire' : 'Finish your review'),
       content: SizedBox(
         width: 480,
         child: CallbackShortcuts(
@@ -97,6 +110,17 @@ class _SubmitReviewDialogState extends State<SubmitReviewDialog> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (widget.entire) ...[
+                    Text(
+                      'Entire CLI · ${widget.account ?? "active account"}',
+                      style: theme.textTheme.labelLarge,
+                    ),
+                    if (n > 0)
+                      const Text(
+                        'Entire publishes inline comments before recording a decision.',
+                      ),
+                    const SizedBox(height: 8),
+                  ],
                   Text(summary, style: theme.textTheme.bodyMedium),
                   const SizedBox(height: 12),
                   TextField(
@@ -127,6 +151,8 @@ class _SubmitReviewDialogState extends State<SubmitReviewDialog> {
                           'Approve',
                           widget.canApprove
                               ? 'Give your approval to merge these changes.'
+                              : widget.entire
+                              ? 'Unavailable · ${widget.restriction}'
                               : 'You cannot approve this pull request.',
                           enabled: widget.canApprove,
                         ),
@@ -134,6 +160,7 @@ class _SubmitReviewDialogState extends State<SubmitReviewDialog> {
                           ReviewEvent.requestChanges,
                           'Request changes',
                           'Submit feedback that must be addressed before merging.',
+                          enabled: !widget.entire || widget.canApprove,
                         ),
                       ],
                     ),

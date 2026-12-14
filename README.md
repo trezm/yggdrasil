@@ -1,14 +1,14 @@
 # Yggdrasil
 
-A desktop app for reviewing large pull requests as **call trees** instead of a
-flat list of files.
+A desktop app for reviewing GitHub pull requests, Entire Changes and local
+Git ranges as **call trees**.
 
 A substantial change usually boils down to a handful of call trees: an entry
 point changed, it calls helpers that also changed, and so on. Yggdrasil parses
 the changed files with tree-sitter, turns every changed function into a node,
 links the nodes by the calls between them and shows the result as a forest.
 You read a change top-down, the way it executes, and comment and submit a
-review just like on GitHub.
+review on the service where you opened the change.
 
 ```
 CALL TREES
@@ -46,7 +46,9 @@ other languages (and docs, config, binaries) are still shown, as plain diffs.
   once).
 - Linux: `libgtk-3-dev` and `libsecret-1-dev`.
 - Optional: the [GitHub CLI](https://cli.github.com) (`gh`), signed in. The
-  app then needs no sign-in of its own.
+  app then needs no sign-in of its own for GitHub.
+- For Entire Changes, install the [Entire CLI](https://docs.entire.com/cli-reference/auth)
+  and run `entire login`. Tested with version 0.12.2.
 
 ## Run
 
@@ -59,6 +61,7 @@ flutter build linux --release   # build/linux/x64/release/bundle/yggdrasil
 ```
 yggdrasil                                   home screen
 yggdrasil <pr-url | owner/repo#n>           review a pull request
+yggdrasil <entire-change-url>               review an Entire Change
 yggdrasil <pr-url> --repo <clone>           …reading files from a local clone
 yggdrasil --repo <path> [--base <rev>] [--head <rev>]
                                             review a local range
@@ -108,6 +111,32 @@ requests the browser flow and classic tokens use the `repo` scope. For a
 fine-grained token, select the repositories to review and grant **Contents**
 read access and **Pull requests** read and write access to submit reviews.
 
+### Reviewing Entire Changes
+
+Open **Entire Changes** on the home screen to see open Changes grouped by
+Trail. You can also paste a Change or Trail link into **Open a review**.
+For example, `https://entire.com/et/acme/-/trails/7/changes/api/12`
+opens Change #12 in the api repository. Paste the link up to `/trails/7`
+to choose among its linked Changes. Each repository has its own call tree,
+drafts, viewed marks and review.
+
+Yggdrasil uses your active Entire CLI account. Native repositories and
+GitHub mirrors both load directly from Entire without a local checkout.
+Open the comments button in the review toolbar to see discussions and
+agent findings, filter to agent findings, or jump to the corresponding function.
+Outdated and file-level findings stay in that list. New inline comments
+can target a line or range on the new side of a diff hunk.
+
+**Finish review** posts to Entire, including for GitHub mirrors. Open the
+GitHub PR separately to review it on GitHub. Entire publishes inline comments
+before recording an approval or change request. If the decision fails,
+the summary stays in drafts and confirmed comments leave the queue.
+
+If the inbox cannot connect, run `entire auth status` and refresh.
+On macOS the app also looks for `entire` in `~/.local/bin` and Homebrew.
+It reads the CLI configuration and allows the CLI to use its context lock.
+After changing your CLI account, reopen the Change.
+
 ### Reviewing
 
 - The left pane is the forest; the right pane shows the selected node's diff:
@@ -145,6 +174,7 @@ the app will show:
 cd packages/ygg_cli
 dart run bin/ygg.dart tree --repo ~/src/project main feature   # local range
 dart run bin/ygg.dart tree --pr owner/repo#123 --edges --stats
+dart run bin/ygg.dart tree --entire https://entire.com/et/acme/-/trails/7/changes/api/12 --stats
 dart run bin/ygg.dart tree --json                              # machine-readable
 ```
 
@@ -159,9 +189,8 @@ token`.
 
 ## How it works
 
-1. **Change set.** Base is the merge base, so the diff matches GitHub's.
-   Sources: the GitHub API, a local clone of the pull request, or a local git
-   range.
+1. **Change set.** The engine compares the merge base with the reviewed head.
+   It reads from GitHub, Entire or a local Git repository.
 2. **Parse** the base and head versions of every changed file with
    tree-sitter. One query per language yields definitions, calls, imports,
    local variable bindings with their declared types, and supertypes.
@@ -187,7 +216,7 @@ The full design, including the resolution table, is in
 | `app/` | Flutter desktop app (Linux, macOS, Windows) |
 | `packages/ygg_core/` | Pure-Dart model and analysis engine |
 | `packages/ygg_treesitter/` | tree-sitter runtime and grammars via a build hook, symbol and highlight queries |
-| `packages/ygg_sources/` | GitHub REST client, sign-in, local git |
+| `packages/ygg_sources/` | GitHub and Entire clients, sign-in, local git |
 | `packages/ygg_cli/` | `ygg` command-line tool |
 | `docs/DESIGN.md` | Design and trade-offs |
 
@@ -217,10 +246,11 @@ marking it `?`, over drawing a wrong one. What that costs:
 
 Other limits:
 
-- github.com only. Pull requests on GitHub Enterprise hosts are refused by
+- For GitHub, pull requests on GitHub Enterprise hosts are refused by
   the app (the command-line tool accepts them). Resolving review threads and
   suggestions are not supported.
 - Live macOS checks covered CLI sign-in, review requests, private pull
   request loading and public-profile device sign-in with token renewal.
+  Entire checks covered the inbox, native and mirrored Changes, and existing findings.
   Tests for submitting reviews and replying to comments use a fake API.
 - The Windows build has not been verified.

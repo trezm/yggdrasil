@@ -2,6 +2,7 @@
 library;
 
 import 'package:ygg_core/model.dart';
+import 'package:ygg_sources/ygg_sources.dart';
 
 import 'github_host.dart';
 
@@ -35,6 +36,7 @@ sealed class ReviewSpec {
           ),
           clonePath: json['clonePath'] as String?,
         ),
+        'entire' => EntireSpec.tryParse(json['url'] as String? ?? ''),
         'local' => LocalRangeSpec(
           repoPath: json['repoPath']! as String,
           base: json['base']! as String,
@@ -86,6 +88,30 @@ final class PullRequestSpec extends ReviewSpec {
 
   @override
   int get hashCode => Object.hash(pullRequest, clonePath);
+}
+
+/// Only the canonical link is persisted. Resolve its repository and API
+/// region from the current Entire CLI account each time it is opened.
+final class EntireSpec extends ReviewSpec {
+  const EntireSpec(this.change);
+  final EntireChangeRef change;
+  static EntireSpec? tryParse(String text) {
+    final ref = EntireChangeRef.tryParse(text);
+    return ref == null ? null : EntireSpec(ref);
+  }
+
+  @override
+  String get label => 'Entire · ${change.label}';
+  @override
+  String get storageKey =>
+      'entire:${change.project}/${change.repo}#${change.number}';
+  @override
+  Map<String, Object?> toJson() => {'type': 'entire', 'url': change.url};
+  @override
+  bool operator ==(Object other) =>
+      other is EntireSpec && storageKey == other.storageKey;
+  @override
+  int get hashCode => storageKey.hashCode;
 }
 
 /// Two revisions of a local repository, diffed from their merge base.

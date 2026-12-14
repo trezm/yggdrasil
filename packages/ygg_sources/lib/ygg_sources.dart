@@ -1,5 +1,4 @@
-/// Change sources and review backends: GitHub (REST API, OAuth device flow,
-/// `gh` CLI) and local git.
+/// Change sources and review backends for GitHub, Entire and local Git.
 library;
 
 export 'src/auth/device_flow.dart'
@@ -10,6 +9,19 @@ export 'src/auth/device_flow.dart'
         DeviceFlowCancellation,
         DeviceFlowException;
 export 'src/auth/gh_cli.dart' show GhCli, GhCliFailure;
+export 'src/entire/cli.dart'
+    show
+        EntireException,
+        EntireAccess,
+        EntireCli,
+        EntireLink,
+        EntireChangeRef,
+        EntireChange,
+        EntireInbox,
+        EntireTrail;
+export 'src/entire/review_backend.dart'
+    show EntireReviewBackend, EntireDecisionFailed;
+export 'src/entire/change_source.dart' show EntireChangeSource;
 export 'src/git/git_cli.dart' show GitCli, GitException;
 export 'src/git/local_change_source.dart' show LocalGitChangeSource;
 export 'src/git/pull_request_clone.dart'

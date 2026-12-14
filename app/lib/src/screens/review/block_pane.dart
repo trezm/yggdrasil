@@ -12,6 +12,7 @@ class BlockPane extends StatelessWidget {
     super.key,
     required this.session,
     required this.blockId,
+    this.revealThread,
     required this.onOpenBlock,
     required this.onTapLocation,
     required this.onTapLink,
@@ -19,6 +20,7 @@ class BlockPane extends StatelessWidget {
 
   final ReviewSession session;
   final String blockId;
+  final ({int id, int request})? revealThread;
   final ValueChanged<String> onOpenBlock;
   final ValueChanged<String> onTapLocation;
   final ValueChanged<String> onTapLink;
@@ -52,6 +54,8 @@ class BlockPane extends StatelessWidget {
             baseHighlights: session.highlightsFor(block, DiffSide.base),
             drafts: session.drafts,
             comments: session.comments,
+            headOnly: session.isEntire,
+            revealThread: revealThread,
             allowCommentsOutsideHunks: session.allowCommentsOutsideHunks,
             onOpenBlock: onOpenBlock,
             onAddDraft: (anchor, body) =>

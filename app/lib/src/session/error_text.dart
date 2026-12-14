@@ -94,6 +94,7 @@ ErrorText _describe(Object error) => switch (error) {
     details: [if (stderr != null && stderr.isNotEmpty) stderr],
     remedy: ErrorRemedy.changeInput,
   ),
+  EntireException() => ErrorText('$error', remedy: ErrorRemedy.retry),
   DeviceFlowException() => ErrorText('$error', remedy: ErrorRemedy.retry),
   SocketException(:final message) ||
   http.ClientException(:final message) => ErrorText(

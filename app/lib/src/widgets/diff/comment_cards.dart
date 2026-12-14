@@ -205,7 +205,9 @@ class ThreadCard extends StatelessWidget {
             _CommentEntry(
               comment: comments[i],
               now: now,
-              range: i == 0 ? rangeLabel(comments[i].anchor!) : null,
+              range: i == 0 && comments[i].anchor != null
+                  ? rangeLabel(comments[i].anchor!)
+                  : null,
               onTapLink: onTapLink,
             ),
           ],
@@ -249,10 +251,14 @@ class _CommentEntry extends StatelessWidget {
           children: [
             UserAvatar(user: comment.author, size: 20),
             const SizedBox(width: 8),
-            Text(
-              comment.author.login,
-              style: theme.textTheme.bodySmall?.copyWith(
-                fontWeight: FontWeight.w700,
+            Flexible(
+              child: Text(
+                comment.author.login,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
             const SizedBox(width: 8),
@@ -269,6 +275,20 @@ class _CommentEntry extends StatelessWidget {
             ],
           ],
         ),
+        if (comment.status != null || comment.agentName != null)
+          Padding(
+            padding: const EdgeInsets.only(left: 28, top: 4),
+            child: Text(
+              [
+                if (comment.agentName != null) 'Agent finding',
+                if (comment.severity case final level?) '$level severity',
+                ?comment.status,
+              ].join(' · '),
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.primary,
+              ),
+            ),
+          ),
         Padding(
           padding: const EdgeInsets.only(left: 28, top: 4),
           child: CommentMarkdown(comment.body, onTapLink: onTapLink),

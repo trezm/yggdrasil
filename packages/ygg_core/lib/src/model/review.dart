@@ -126,6 +126,10 @@ final class ReviewComment {
     required this.createdAt,
     this.anchor,
     this.inReplyToId,
+    this.agentName,
+    this.severity,
+    this.status,
+    this.canReply = true,
     this.url,
   });
 
@@ -134,6 +138,12 @@ final class ReviewComment {
   /// The top-level comment of the thread this one replies to. Null for the
   /// first comment of a thread.
   final int? inReplyToId;
+
+  /// Optional finding metadata reported by code review agents.
+  final String? agentName;
+  final String? severity;
+  final String? status;
+  final bool canReply;
 
   final String path;
 

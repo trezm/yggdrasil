@@ -4,7 +4,7 @@ Yggdrasil is a desktop code-review tool for large pull requests. Instead of
 walking a PR file by file, it breaks the change into **call trees**: every
 changed function is a node, and its children are the *changed* functions it
 calls. A reviewer starts at the entry points of a change and reads downward,
-commenting as they go, then submits one GitHub review.
+commenting as they go, then submits a review on GitHub or Entire.
 
 ## 1. The idea, precisely
 
@@ -360,18 +360,18 @@ app/                      Flutter desktop app (macOS, Linux, Windows)
 packages/
   ygg_core/               Pure Dart. Model + engine. No Flutter, no I/O.
   ygg_treesitter/         Dart FFI + build hook. tree-sitter → symbols, highlights.
-  ygg_sources/            Pure Dart. GitHub REST + auth, local git.
+  ygg_sources/            Pure Dart. GitHub, Entire and local Git.
 docs/DESIGN.md
 ```
 
 ```
  ChangeSource ──files()/read()──▶ ┌───────────────┐
- (GitHub API | local git)         │  ygg_core      │──▶ ReviewAnalysis ──▶ app
+ (GitHub | Entire | local git)    │  ygg_core      │──▶ ReviewAnalysis ──▶ app
  SyntaxAnalyzer ──symbols()─────▶ │  analyzeChange │     (graph, forest,
  (ygg_treesitter)                 │  Set()         │      block diffs)
                                   └───────────────┘
  ReviewBackend ◀──submit()/reply()/listComments()────────────────────── app
- (GitHub)
+ (GitHub | Entire)
 ```
 
 `package:ygg_core/model.dart` is the contract between packages: plain
@@ -424,7 +424,7 @@ UTF-16 column conversion are handled in Dart.
 Supported in v1: Rust, Python, JavaScript, TypeScript, TSX, Go, Dart. Adding a
 language is one `grammars.json` entry, two query files and a table row.
 
-### 2.3 `ygg_sources` — GitHub and git
+### 2.3 `ygg_sources` — GitHub, Entire and Git
 
 **Auth** (`AuthController`). The desktop app tries the OS keyring first,
 then `gh auth token --hostname github.com`. The CLI manages its own token.
@@ -461,6 +461,26 @@ use the API.
   (`path`, `line`, `side`, `start_line`, `start_side`) in one request;
 - `reply` — `POST pulls/{n}/comments/{id}/replies`.
 
+**Entire** uses a separate sign-in. The installed CLI returns the account,
+project catalog and a short-lived credential. Each operation derives its
+regional HTTPS host from the catalog's processing cell and refuses redirects.
+The app gets Trail membership from that region and verifies the project,
+repository and Change before accessing code. The Trail list and lookup use
+the API because CLI Trail commands probe the local Git worktree even for a
+remote URL. macOS sandboxed apps may be unable to run that probe.
+
+- `EntireChangeSource` pins the saved merge base and head. For mirrors
+  without a recorded base it resolves the merge base against the reviewed
+  head. The Git diff and raw file endpoints use these immutable revisions.
+- `EntireReviewBackend` maps opaque comment IDs to local thread handles.
+  Current findings with line locations attach to the head side. The threads
+  dialog also includes comments without a current line. Replies use the
+  discussion ID returned with each root comment.
+- A review starts on the inspected head and publishes an atomic comment
+  batch. A decision uses a separate request with `expected_head_sha`. The
+  session retires confirmed inline drafts if this second request fails.
+  No write is automatically retried or copied to a mirrored GitHub PR.
+
 ### 2.4 `app` — UI
 
 State is plain `ChangeNotifier` controllers; no state-management dependency.
@@ -486,7 +506,7 @@ Widgets come from `package:material_ui` (Material left the Flutter SDK in 3.47;
 ```
 
 - **Home**: sign in, open a PR by URL or `owner/repo#n`, list PRs awaiting
-  your review, or open a local repository and two refs.
+  your review, open Entire Changes by URL or Trail, or compare two local refs.
 - **Tree pane**: the forest; per node kind icon, qualified name, +/−, draft
   and thread counts, viewed check; filter box; progress.
 - **Diff pane**: the block diff with tree-sitter syntax highlighting; calls to

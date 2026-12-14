@@ -28,6 +28,7 @@ class AppServices {
     required this.github,
     required this.store,
     required this.createSession,
+    this.entire,
     ValueNotifier<ThemeMode>? themeMode,
     this.pickDirectory = _pickDirectory,
     this.pickSaveLocation = _pickSaveLocation,
@@ -39,6 +40,7 @@ class AppServices {
 
   final AuthController auth;
   final GitHubAccess github;
+  final EntireAccess? entire;
   final SessionStore store;
   final SessionFactory createSession;
 
@@ -116,14 +118,20 @@ SessionFactory liveSessionFactory(SessionStore store) => (spec, token) {
     );
   }
   http.Client? client;
-  GitHubReviewBackend? backend;
+  ReviewBackend? backend;
+  void Function(String)? updateToken;
+  if (spec case EntireSpec(:final change)) {
+    backend = EntireReviewBackend(client = http.Client(), change);
+  }
   if (spec case PullRequestSpec(
     :final pullRequest,
   ) when token != null && isSupportedHost(pullRequest.host)) {
-    backend = GitHubReviewBackend(
+    final githubBackend = GitHubReviewBackend(
       gitHubApiFor(pullRequest, token, client: () => client = http.Client()),
       pullRequest,
     );
+    backend = githubBackend;
+    updateToken = githubBackend.api.updateToken;
   }
   return ReviewSession(
     target: ReviewTarget(spec, token: spec is PullRequestSpec ? token : null),
@@ -132,7 +140,7 @@ SessionFactory liveSessionFactory(SessionStore store) => (spec, token) {
       store: store,
       highlighter: TreeSitterHighlighter(),
       backend: backend,
-      onTokenChanged: backend?.api.updateToken,
+      onTokenChanged: updateToken,
       onClose: client?.close,
     ),
   );

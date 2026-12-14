@@ -34,13 +34,18 @@ Future<void> showWarningsDialog(BuildContext context, List<String> warnings) =>
 /// Shows GitHub's error. Returns true when the user asks to sign in again.
 Future<bool?> showSubmitFailedDialog(
   BuildContext context,
-  ErrorText error,
-) => showDialog<bool>(
+  ErrorText error, {
+  bool partial = false,
+}) => showDialog<bool>(
   context: context,
   builder: (context) {
     final theme = Theme.of(context);
     return AlertDialog(
-      title: const Text('The review was not submitted'),
+      title: Text(
+        partial
+            ? 'Comments published, decision unconfirmed'
+            : 'The review was not submitted',
+      ),
       content: SizedBox(
         width: 520,
         child: Column(
@@ -60,7 +65,9 @@ Future<bool?> showSubmitFailedDialog(
             ],
             const SizedBox(height: 12),
             Text(
-              error.remedy == ErrorRemedy.signIn
+              partial
+                  ? 'Your summary is saved. Published comments have been removed from drafts.'
+                  : error.remedy == ErrorRemedy.signIn
                   ? 'Your drafts are kept. Sign in again, then submit when ready.'
                   : 'Your comments and summary are kept. Check the details above and try again.',
               style: theme.textTheme.bodySmall,
@@ -108,8 +115,7 @@ Future<void> showOrphanedDraftsDialog(
                       Text(
                         session.hasBackend
                             ? 'The code changed since these were written. '
-                                  'They will not be submitted: GitHub would '
-                                  'reject the whole review.'
+                                  'They will be left out of the submission.'
                             : 'The code changed since these were written. '
                                   'They are not exported.',
                         style: theme.textTheme.bodySmall,
