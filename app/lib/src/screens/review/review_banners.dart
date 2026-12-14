@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../session/error_text.dart';
 import '../../session/review_session.dart';
 
 /// Strips under the top bar: a failed reload (the previous analysis is
@@ -9,11 +10,13 @@ class ReviewBanners extends StatelessWidget {
     super.key,
     required this.session,
     required this.onRetry,
+    required this.onSignIn,
     required this.onShowOrphaned,
   });
 
   final ReviewSession session;
   final VoidCallback onRetry;
+  final VoidCallback onSignIn;
   final VoidCallback onShowOrphaned;
 
   @override
@@ -32,7 +35,20 @@ class ReviewBanners extends StatelessWidget {
             text:
                 'Reload failed: ${error.message} Showing the previous '
                 'version.',
-            action: TextButton(onPressed: onRetry, child: const Text('Retry')),
+            action: error.remedy == ErrorRemedy.signIn
+                ? TextButton(onPressed: onSignIn, child: const Text('Sign in'))
+                : TextButton(onPressed: onRetry, child: const Text('Retry')),
+          )
+        else if (session.commentsError?.remedy == ErrorRemedy.signIn)
+          _Banner(
+            icon: Icons.lock_outline,
+            background: scheme.errorContainer,
+            foreground: scheme.onErrorContainer,
+            text: 'Sign in again to load the review comments.',
+            action: TextButton(
+              onPressed: onSignIn,
+              child: const Text('Sign in'),
+            ),
           ),
         if (orphaned > 0)
           _Banner(

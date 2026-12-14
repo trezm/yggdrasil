@@ -19,9 +19,11 @@ export 'session_state.dart';
 /// selection, viewed marks, drafts, existing comments, highlights and
 /// submission.
 class ReviewSession extends ChangeNotifier {
-  ReviewSession({required this.target, required this.services});
+  ReviewSession({required ReviewTarget target, required this.services})
+    : _target = target;
 
-  final ReviewTarget target;
+  ReviewTarget _target;
+  ReviewTarget get target => _target;
   final SessionServices services;
 
   ReviewSpec get spec => target.spec;
@@ -98,6 +100,19 @@ class ReviewSession extends ChangeNotifier {
   void reload() {
     if (_disposed) return;
     _load();
+  }
+
+  /// Keep the open diff, selection and drafts when a credential rotates.
+  /// A running analysis isolate has a copy of the old token, so restart it.
+  void updateToken(String token) {
+    if (_disposed || spec is! PullRequestSpec || token == target.token) return;
+    _target = ReviewTarget(spec, token: token);
+    services.onTokenChanged?.call(token);
+    if (_job != null || _loadError?.remedy == ErrorRemedy.signIn) {
+      reload();
+    } else if (_commentsError?.remedy == ErrorRemedy.signIn) {
+      unawaited(loadComments());
+    }
   }
 
   Future<void> _restore() async {

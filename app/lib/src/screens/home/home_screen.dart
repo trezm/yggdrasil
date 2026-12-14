@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/app_services.dart';
+import '../../auth/auth_controller.dart';
 import '../../session/review_spec.dart';
 import '../../session/session_store.dart';
 import '../../widgets/common/section_card.dart';
@@ -152,7 +153,9 @@ class _AuthNotices extends StatelessWidget {
       builder: (context, _) {
         final notices = [
           ?auth.notice,
-          if (auth.keyringUnavailable && auth.isSignedIn)
+          if (auth.keyringUnavailable &&
+              auth.isSignedIn &&
+              auth.source != TokenSource.githubCli)
             'The system keyring is not available, so your sign-in is kept '
                 'only until Yggdrasil closes.',
         ];

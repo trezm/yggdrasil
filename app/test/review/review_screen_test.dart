@@ -107,6 +107,44 @@ void main() {
     expect(find.text('Nothing to review'), findsOneWidget);
   });
 
+  testWidgets('reconnecting after a 401 retries the PR with the new login', (
+    tester,
+  ) async {
+    useDesktopWindow(tester);
+    final github = FakeGitHubAccess(
+      cliToken: 'old-token',
+      users: {
+        'old-token': const GitHubUser(login: 'me'),
+        'new-token': const GitHubUser(login: 'me'),
+      },
+    );
+    final services = fakeAppServices(
+      github: github,
+      createSession: (spec, token) => session = ReviewSession(
+        target: ReviewTarget(spec, token: token),
+        services: fakeServices(loader: loader),
+      ),
+    );
+    await pumpApp(tester, services, review: _pr);
+    loader.jobs.single.fail(GitHubAuthException(message: 'Expired'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sign in'));
+    await tester.pumpAndSettle();
+    github.cliToken = 'new-token';
+    await tester.tap(find.text('Use gh login'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(session.target.token, 'new-token');
+    expect(loader.jobs, hasLength(2));
+    loader.jobs.last.complete((await tester.runAsync(version1))!);
+    await tester.pumpAndSettle();
+    expect(find.byType(BlockHeader), findsOneWidget);
+    session.addDraft(headAnchor(helperChangedLine), 'Keep me');
+    session.updateToken('rotated-token');
+    expect(session.drafts.single.body, 'Keep me');
+    expect(loader.jobs, hasLength(2));
+  });
+
   testWidgets('j / k navigate, v marks viewed and advances, r reloads', (
     tester,
   ) async {
@@ -192,6 +230,27 @@ void main() {
       findsOneWidget,
     );
     expect(session.drafts, hasLength(1));
+  });
+
+  testWidgets('an expired login offers sign-in without resubmitting a review', (
+    tester,
+  ) async {
+    final backend = FakeBackend()
+      ..submitError = GitHubAuthException(message: 'Expired');
+    await open(tester, _pr, backend: backend, analysis: version1());
+    session.addDraft(headAnchor(helperChangedLine), 'Why?');
+    await tester.tap(find.text('Finish review'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Submit review'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sign in'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sign in to GitHub'), findsOneWidget);
+    await tester.tap(find.text('Use gh login'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sign in to GitHub'), findsNothing);
+    expect(session.drafts.single.body, 'Why?');
+    expect(backend.submissions, hasLength(1));
   });
 
   testWidgets('a local range titled with its range shows it once', (

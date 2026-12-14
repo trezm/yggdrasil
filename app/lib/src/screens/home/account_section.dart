@@ -39,6 +39,15 @@ class AccountSection extends StatelessWidget {
         AuthStatus.signedIn => MenuAnchor(
           menuChildren: [
             MenuItemButton(
+              leadingIcon: const Icon(Icons.switch_account_outlined, size: 16),
+              onPressed: () => showSignInDialog(
+                context,
+                auth: auth,
+                openUrl: services.openUrl,
+              ),
+              child: const Text('Switch account…'),
+            ),
+            MenuItemButton(
               leadingIcon: const Icon(Icons.logout, size: 16),
               onPressed: auth.signOut,
               child: const Text('Sign out'),

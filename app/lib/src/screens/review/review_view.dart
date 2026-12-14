@@ -78,7 +78,7 @@ class _ReviewViewState extends State<ReviewView> {
     if (mounted) setState(() {});
   }
 
-  void _onSubmitState(SubmitState state) {
+  Future<void> _onSubmitState(SubmitState state) async {
     if (!mounted) return;
     switch (state) {
       case SubmitSucceeded(:final review, :final commentCount):
@@ -98,10 +98,21 @@ class _ReviewViewState extends State<ReviewView> {
         );
       case SubmitFailed(:final error):
         _session.acknowledgeSubmit();
-        showSubmitFailedDialog(context, error);
+        if (await showSubmitFailedDialog(context, error) == true && mounted) {
+          await _signIn();
+        }
       case SubmitIdle() || SubmitInProgress():
         break;
     }
+  }
+
+  Future<void> _signIn() {
+    final services = AppScope.of(context);
+    return showSignInDialog(
+      context,
+      auth: services.auth,
+      openUrl: services.openUrl,
+    );
   }
 
   void _openBlock(String id) {
@@ -207,16 +218,17 @@ class _ReviewViewState extends State<ReviewView> {
             ReviewBanners(
               session: _session,
               onRetry: _session.reload,
+              onSignIn: _signIn,
               onShowOrphaned: () => showOrphanedDraftsDialog(context, _session),
             ),
-            Expanded(child: _body(services)),
+            Expanded(child: _body()),
           ],
         ),
       ),
     );
   }
 
-  Widget _body(AppServices services) {
+  Widget _body() {
     final analysis = _session.analysis;
     if (analysis == null) {
       if (_session.loadError case final error?) {
@@ -232,14 +244,7 @@ class _ReviewViewState extends State<ReviewView> {
               child: const Text('Retry'),
             ),
             if (error.remedy == ErrorRemedy.signIn)
-              OutlinedButton(
-                onPressed: () => showSignInDialog(
-                  context,
-                  auth: services.auth,
-                  openUrl: services.openUrl,
-                ),
-                child: const Text('Sign in'),
-              ),
+              OutlinedButton(onPressed: _signIn, child: const Text('Sign in')),
             OutlinedButton(
               onPressed: () => Navigator.of(context).maybePop(),
               child: const Text('Back'),

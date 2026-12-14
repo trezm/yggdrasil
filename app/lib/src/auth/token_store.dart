@@ -1,4 +1,40 @@
+import 'dart:convert';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:ygg_sources/ygg_sources.dart';
+
+/// Store a rotating pair in a single keyring item so a partial write cannot
+/// mix two generations. Plain tokens from earlier releases still work.
+String encodeCredentials(DeviceCredentials credentials, String clientId) {
+  if (credentials.refreshToken == null) return credentials.accessToken;
+  return jsonEncode({
+    'clientId': clientId,
+    'accessToken': credentials.accessToken,
+    'refreshToken': credentials.refreshToken,
+    'expiresAt': credentials.expiresAt?.toUtc().toIso8601String(),
+  });
+}
+
+DeviceCredentials? decodeCredentials(String value, String clientId) {
+  if (!value.startsWith('{')) return DeviceCredentials(value);
+  try {
+    if (jsonDecode(value) case {
+      'clientId': final String id,
+      'accessToken': final String token,
+      'refreshToken': final String refresh,
+      'expiresAt': final String? expiry,
+    } when id == clientId && id.isNotEmpty) {
+      return DeviceCredentials(
+        token,
+        refreshToken: refresh,
+        expiresAt: expiry == null ? null : DateTime.parse(expiry),
+      );
+    }
+  } on FormatException {
+    // A damaged record must never be sent as an API token.
+  }
+  return null;
+}
 
 /// The platform keyring cannot be used (no secret service, locked, denied).
 class TokenStoreUnavailableException implements Exception {
@@ -23,7 +59,14 @@ abstract interface class TokenStore {
 /// The OS keychain / keyring via `flutter_secure_storage`.
 final class SecureTokenStore implements TokenStore {
   const SecureTokenStore({
-    this.storage = const FlutterSecureStorage(),
+    // Locally signed macOS builds have no provisioning profile for
+    // Keychain Sharing. Use the login Keychain for this app's own item.
+    this.storage = const FlutterSecureStorage(
+      mOptions: MacOsOptions(
+        accountName: 'dev.yggdrasil.yggdrasil',
+        usesDataProtectionKeychain: false,
+      ),
+    ),
     this.key = 'yggdrasil.github.com.token',
   });
 

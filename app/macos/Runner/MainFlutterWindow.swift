@@ -3,6 +3,13 @@ import FlutterMacOS
 
 class MainFlutterWindow: NSWindow {
   override func awakeFromNib() {
+    // App Sandbox redirects HOME to the container. Let gh find the same
+    // active account as Terminal without changing HOME for other tools.
+    if getenv("GH_CONFIG_DIR") == nil, getenv("XDG_CONFIG_HOME") == nil,
+       let home = getpwuid(getuid())?.pointee.pw_dir {
+      setenv("GH_CONFIG_DIR", String(cString: home) + "/.config/gh", 0)
+    }
+
     let flutterViewController = FlutterViewController()
     let windowFrame = self.frame
     self.contentViewController = flutterViewController

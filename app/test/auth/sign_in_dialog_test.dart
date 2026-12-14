@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +12,13 @@ import '../support/app_harness.dart';
 import '../support/harness.dart';
 
 const _deviceToken = 'gho_device_flow_token';
+
+class _PendingVerification extends FakeGitHubAccess {
+  final result = Completer<GitHubUser>();
+
+  @override
+  Future<GitHubUser> viewer(String token) => result.future;
+}
 
 final _dialogSignIn = find.descendant(
   of: find.byType(AlertDialog),
@@ -142,6 +150,26 @@ void main() {
     expect(find.text('Close'), findsOneWidget);
   });
 
+  testWidgets('cancelling during verification discards the login', (
+    tester,
+  ) async {
+    final pending = _PendingVerification();
+    github = pending;
+    github.clientFactory = () => _github([
+      {'access_token': _deviceToken},
+    ]);
+    await openSignIn(tester);
+    await tester.tap(find.text('Sign in with browser'));
+    await settleDialogs(tester);
+    await poll(tester);
+    expect(find.text('Signing in…'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    pending.result.complete(const GitHubUser(login: 'dana'));
+    await tester.pumpAndSettle();
+    expect(find.text('dana'), findsNothing);
+    expect(tokens.token, isNull);
+  });
+
   testWidgets('without a client id the browser option is disabled', (
     tester,
   ) async {
@@ -181,5 +209,32 @@ void main() {
     await tester.tap(_dialogSignIn);
     await tester.pumpAndSettle();
     expect(find.textContaining('keyring is not available'), findsOneWidget);
+  });
+
+  testWidgets('CLI sign-in owns its credentials and can switch accounts', (
+    tester,
+  ) async {
+    github.users['first'] = const GitHubUser(login: 'first-user');
+    github.users['replacement'] = const GitHubUser(login: 'second-user');
+    github.cliToken = 'first';
+    tokens.unavailable = true;
+    useDesktopWindow(tester);
+    await pumpApp(tester, fakeAppServices(github: github, tokens: tokens));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('keyring is not available'), findsNothing);
+    await tester.tap(find.text('first-user'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Switch account…'));
+    await tester.pumpAndSettle();
+    github.cliToken = 'rejected';
+    await tester.tap(find.text('Use gh login'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('rejected'), findsOneWidget);
+    github.cliToken = 'replacement';
+    await tester.tap(find.text('Use gh login'));
+    await tester.pumpAndSettle();
+    expect(find.text('second-user'), findsOneWidget);
+    expect(github.requestCalls, 2);
+    expect(tokens.token, isNull);
   });
 }

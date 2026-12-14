@@ -47,7 +47,8 @@ class DeviceFlowController extends ChangeNotifier {
   DeviceFlowController({
     required DeviceFlow flow,
     required this.clientId,
-    required Future<String?> Function(String token) onToken,
+    required Future<String?> Function(DeviceCredentials, DeviceFlowCancellation)
+    onToken,
     void Function()? onClose,
   }) : _flow = flow,
        _onToken = onToken,
@@ -57,7 +58,8 @@ class DeviceFlowController extends ChangeNotifier {
   final String clientId;
 
   /// Adopts the token; returns an error message, or null on success.
-  final Future<String?> Function(String token) _onToken;
+  final Future<String?> Function(DeviceCredentials, DeviceFlowCancellation)
+  _onToken;
   final void Function()? _onClose;
   final _cancellation = DeviceFlowCancellation();
   bool _disposed = false;
@@ -71,14 +73,22 @@ class DeviceFlowController extends ChangeNotifier {
       final code = await _flow.start(clientId);
       if (_cancellation.isCancelled) return;
       _set(DeviceFlowWaiting(code));
-      final token = await _flow.waitForToken(code, cancellation: _cancellation);
+      final credentials = await _flow.waitForCredentials(
+        code,
+        cancellation: _cancellation,
+      );
+      if (_cancellation.isCancelled) return;
       _set(const DeviceFlowVerifying());
-      final error = await _onToken(token);
+      final error = await _onToken(credentials, _cancellation);
+      if (_cancellation.isCancelled) return;
       _set(
         error == null ? const DeviceFlowSucceeded() : DeviceFlowFailed(error),
       );
     } on DeviceFlowException catch (e) {
-      if (e.code == DeviceFlowException.cancelled) return;
+      if (_cancellation.isCancelled ||
+          e.code == DeviceFlowException.cancelled) {
+        return;
+      }
       _set(DeviceFlowFailed('$e'));
     } on Object catch (e) {
       if (_cancellation.isCancelled) return;

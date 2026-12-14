@@ -9,6 +9,20 @@ import 'support/mock_github.dart';
 
 void main() {
   group('GitHubApi requests', () {
+    test('future requests use the rotated credential', () async {
+      final gh = FakeGitHub({
+        'GET https://api.github.com/user': (_) => json({'login': 'octocat'}),
+      });
+      final api = gh.api();
+      await api.viewer();
+      api.updateToken('rotated');
+      await api.viewer();
+      expect(gh.requests.map((r) => r.headers['Authorization']), [
+        'Bearer $testToken',
+        'Bearer rotated',
+      ]);
+    });
+
     test(
       'github.com uses api.github.com and sends the standard headers',
       () async {

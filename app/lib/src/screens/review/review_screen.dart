@@ -41,10 +41,14 @@ class _ReviewScreenState extends State<ReviewScreen> {
   bool get _needsSignIn => widget.spec is PullRequestSpec;
 
   void _onAuth() {
-    if (_session != null) return;
     final auth = _auth!;
     if (_needsSignIn && !auth.isSignedIn) {
-      setState(() {});
+      _session?.dispose();
+      setState(() => _session = null);
+      return;
+    }
+    if (_session case final session?) {
+      if (_needsSignIn) session.updateToken(auth.token!);
       return;
     }
     final session = AppScope.of(

@@ -85,8 +85,12 @@ class GitHubApi {
        _clock = clock ?? DateTime.now;
 
   final http.Client _client;
-  final String _token;
   final DateTime Function() _clock;
+  String _token;
+
+  /// Replace an expired credential for this host without interrupting the
+  /// review. Future requests use the new access token.
+  void updateToken(String token) => _token = token;
 
   /// The web host (`github.com` or an Enterprise host name).
   final String host;

@@ -51,7 +51,7 @@ class _SignInDialogState extends State<SignInDialog> {
 
   void _onAuth() {
     if (_closed || !mounted) return;
-    if (_auth.isSignedIn) {
+    if (_auth.isSignedIn && !_auth.busy && _auth.error == null) {
       _closed = true;
       Navigator.of(context).pop(false);
     } else {
@@ -64,6 +64,7 @@ class _SignInDialogState extends State<SignInDialog> {
     final theme = Theme.of(context);
     final busy = _auth.busy;
     return AlertDialog(
+      scrollable: true,
       title: const Text('Sign in to GitHub'),
       content: SizedBox(
         width: 460,
@@ -73,7 +74,7 @@ class _SignInDialogState extends State<SignInDialog> {
           children: [
             _Option(
               title: 'GitHub CLI',
-              subtitle: 'Use the account `gh` is signed in with.',
+              subtitle: 'Use the active github.com account from gh.',
               action: OutlinedButton(
                 onPressed: busy ? null : _auth.signInWithGitHubCli,
                 child: const Text('Use gh login'),
@@ -83,7 +84,7 @@ class _SignInDialogState extends State<SignInDialog> {
             _Option(
               title: 'Browser',
               subtitle: _auth.deviceFlowAvailable
-                  ? 'Enter a one-time code on github.com.'
+                  ? 'Enter a one-time code on github.com. Organizations may require approval for private repositories.'
                   : 'Not available in this build: it was compiled without '
                         'an OAuth client id (YGG_GITHUB_CLIENT_ID).',
               action: OutlinedButton(

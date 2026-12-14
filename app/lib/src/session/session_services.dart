@@ -12,6 +12,7 @@ final class SessionServices {
     required this.store,
     required this.highlighter,
     this.backend,
+    this.onTokenChanged,
     this.initialSnapshot = const SessionSnapshot(),
     this.clock = DateTime.now,
     this.saveDelay = const Duration(milliseconds: 400),
@@ -24,6 +25,9 @@ final class SessionServices {
 
   /// The code host's review API; null for local reviews.
   final ReviewBackend? backend;
+
+  /// Updates the credentials used by the active review backend.
+  final void Function(String token)? onTokenChanged;
 
   /// State to start from when the review is not persisted (the sample).
   final SessionSnapshot initialSnapshot;

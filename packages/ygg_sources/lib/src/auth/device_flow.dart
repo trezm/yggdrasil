@@ -6,6 +6,20 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+/// GitHub may issue an expiring access token and a rotating refresh token.
+/// Both are secrets. Only the access token belongs in API requests.
+final class DeviceCredentials {
+  const DeviceCredentials(
+    this.accessToken, {
+    this.refreshToken,
+    this.expiresAt,
+  });
+
+  final String accessToken;
+  final String? refreshToken;
+  final DateTime? expiresAt;
+}
+
 /// What the user needs to authorize the app, from the device code request.
 final class DeviceCode {
   const DeviceCode({
@@ -63,6 +77,7 @@ class DeviceFlowException implements Exception {
     final summary = switch (code) {
       'expired_token' => 'The sign-in code expired. Please start again.',
       'access_denied' => 'Sign-in was denied.',
+      'bad_refresh_token' => 'Your GitHub sign-in expired. Sign in again.',
       cancelled => 'Sign-in was cancelled.',
       'device_flow_disabled' => 'Device sign-in is not enabled for this app.',
       'incorrect_client_credentials' => 'The OAuth client id is not valid.',
@@ -167,6 +182,13 @@ class DeviceFlow {
   Future<String> waitForToken(
     DeviceCode code, {
     DeviceFlowCancellation? cancellation,
+  }) async =>
+      (await waitForCredentials(code, cancellation: cancellation)).accessToken;
+
+  /// Like [waitForToken], retaining the refresh token when GitHub issues one.
+  Future<DeviceCredentials> waitForCredentials(
+    DeviceCode code, {
+    DeviceFlowCancellation? cancellation,
   }) async {
     var interval = code.interval;
     while (true) {
@@ -182,8 +204,7 @@ class DeviceFlow {
       if (cancellation?.isCancelled ?? false) {
         throw DeviceFlowException(DeviceFlowException.cancelled);
       }
-      final token = json['access_token'];
-      if (token is String && token.isNotEmpty) return token;
+      if (json.containsKey('access_token')) return _credentials(json);
       final error = json['error'];
       switch (error) {
         case 'authorization_pending':
@@ -202,6 +223,38 @@ class DeviceFlow {
           );
       }
     }
+  }
+
+  /// Rotates a device-flow token pair. GitHub invalidates the old pair.
+  Future<DeviceCredentials> refresh(
+    String clientId,
+    String refreshToken,
+  ) async {
+    final json = await _post('/login/oauth/access_token', {
+      'client_id': clientId,
+      'grant_type': 'refresh_token',
+      'refresh_token': refreshToken,
+    });
+    if (json['error'] case final String error) {
+      throw DeviceFlowException(error);
+    }
+    return _credentials(json);
+  }
+
+  DeviceCredentials _credentials(Map<String, Object?> json) {
+    final token = json['access_token'];
+    final refresh = json['refresh_token'];
+    final lifetime = json['expires_in'];
+    if (token is! String || token.isEmpty || token.contains(RegExp(r'\s'))) {
+      throw DeviceFlowException(DeviceFlowException.unexpectedResponse);
+    }
+    return DeviceCredentials(
+      token,
+      refreshToken: refresh is String && refresh.isNotEmpty ? refresh : null,
+      expiresAt: lifetime is int && lifetime > 0
+          ? _clock().add(Duration(seconds: lifetime))
+          : null,
+    );
   }
 
   Future<void> _wait(
@@ -230,11 +283,15 @@ class DeviceFlow {
   ) async {
     final http.Response response;
     try {
-      response = await _client.post(
-        baseUri.replace(path: path),
-        headers: {'Accept': 'application/json', 'User-Agent': userAgent},
-        body: form,
-      );
+      response = await _client
+          .post(
+            baseUri.replace(path: path),
+            headers: {'Accept': 'application/json', 'User-Agent': userAgent},
+            body: form,
+          )
+          .timeout(const Duration(seconds: 30));
+    } on TimeoutException {
+      throw DeviceFlowException(DeviceFlowException.networkError);
     } on http.ClientException catch (e) {
       throw DeviceFlowException(DeviceFlowException.networkError, e.message);
     }

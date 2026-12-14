@@ -55,15 +55,21 @@ class BlockHeader extends StatelessWidget {
                 child: Row(
                   children: [
                     Flexible(
-                      child: SelectableText.rich(
-                        qualifiedNameSpan(
-                          context,
-                          block,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w600,
+                      // SelectableText exposes a read-only text field. When
+                      // the name changes the macOS accessibility bridge can
+                      // try to start editing it and abort the app.
+                      child: SelectionArea(
+                        child: Text.rich(
+                          qualifiedNameSpan(
+                            context,
+                            block,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        maxLines: 1,
                       ),
                     ),
                     const SizedBox(width: 10),

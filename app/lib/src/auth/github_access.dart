@@ -4,7 +4,8 @@ import 'package:ygg_sources/ygg_sources.dart';
 /// The GitHub calls the app makes outside a review session. An interface so
 /// that sign-in and the home screen can be tested without a network.
 abstract interface class GitHubAccess {
-  /// The GitHub CLI's token, or null when `gh` is missing or signed out.
+  /// The GitHub CLI's token, or null when signed out. Throws [GhCliFailure]
+  /// when the CLI cannot be run.
   Future<String?> ghToken();
 
   /// The user [token] belongs to. Throws [GitHubAuthException] when GitHub
@@ -26,7 +27,7 @@ final class LiveGitHubAccess implements GitHubAccess {
   const LiveGitHubAccess();
 
   @override
-  Future<String?> ghToken() => GhCli().token();
+  Future<String?> ghToken() => GhCli().readToken();
 
   @override
   Future<GitHubUser> viewer(String token) =>
@@ -48,7 +49,10 @@ final class LiveGitHubAccess implements GitHubAccess {
   ) async {
     final api = GitHubApi(client: http.Client(), token: token);
     try {
-      return await call(api);
+      return await call(api).timeout(
+        const Duration(seconds: 30),
+        onTimeout: () => throw GitHubException(message: 'Request timed out.'),
+      );
     } finally {
       api.close();
     }

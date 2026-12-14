@@ -426,15 +426,18 @@ language is one `grammars.json` entry, two query files and a table row.
 
 ### 2.3 `ygg_sources` — GitHub and git
 
-**Auth** (`GitHubAuth`), tried in this order:
+**Auth** (`AuthController`). The desktop app tries the OS keyring first,
+then `gh auth token --hostname github.com`. The CLI manages its own token.
+The sign-in dialog offers the CLI, OAuth device flow and a personal access
+token. The default OAuth client ID is public and can be overridden with
+`--dart-define=YGG_GITHUB_CLIENT_ID=…`. The device flow needs no client
+secret or redirect server.
 
-1. `gh auth token` — zero configuration when the GitHub CLI is logged in;
-2. OAuth **device flow** — needs only a public client id
-   (`--dart-define=YGG_GITHUB_CLIENT_ID=…`), no client secret, no redirect
-   server; the app shows the user code and opens the verification URL;
-3. a pasted personal access token.
-
-Tokens are kept in the OS keychain.
+Yggdrasil stores a browser access token and its rotating refresh token in
+the same keyring item. A refresh updates both the active review backend
+and the credentials used to load the next diff. A rejected refresh at
+startup falls through to the CLI. During a review, the user chooses the
+next account explicitly.
 
 **`GitHubChangeSource`** (REST v3):
 

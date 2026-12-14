@@ -39,7 +39,11 @@ class AuthController extends ChangeNotifier {
   AuthController({
     required TokenStore store,
     required GitHubAccess github,
-    this.clientId = const String.fromEnvironment('YGG_GITHUB_CLIENT_ID'),
+    // Public ID of the Yggdrasil OAuth app. Device flow uses no client secret.
+    this.clientId = const String.fromEnvironment(
+      'YGG_GITHUB_CLIENT_ID',
+      defaultValue: 'Ov23liDTFmF5PmXEJ6RS',
+    ),
   }) : _store = store,
        _github = github;
 
@@ -59,6 +63,8 @@ class AuthController extends ChangeNotifier {
   String? _error;
   bool _busy = false;
   bool _disposed = false;
+  Timer? _renewal;
+  int _generation = 0;
 
   AuthStatus get status => _status;
   bool get isSignedIn => _status == AuthStatus.signedIn;
@@ -96,25 +102,118 @@ class AuthController extends ChangeNotifier {
       _keyringUnavailable = true;
     }
     if (stored != null && stored.isNotEmpty) {
-      if (await _tryAdopt(stored, TokenSource.keyring)) return;
-      await _forget();
+      final credentials = decodeCredentials(stored, clientId);
+      if (credentials != null) {
+        if (await _restore(credentials)) return;
+        await _forget();
+      }
     }
-    final gh = await _github.ghToken();
-    if (gh != null && await _tryAdopt(gh, TokenSource.githubCli)) return;
+    await _useCli(explain: false);
     if (_status == AuthStatus.resolving) _set(AuthStatus.signedOut);
   }
 
-  /// Signs in with the GitHub CLI's token. Not saved: `gh` keeps it.
-  Future<void> signInWithGitHubCli() => _attempt(() async {
-    final token = await _github.ghToken();
-    if (token == null) {
-      _error =
-          'The GitHub CLI is not installed or not signed in. Run '
-          '`gh auth login` in a terminal, then try again.';
-      return;
+  Future<bool> _restore(DeviceCredentials saved) async {
+    final expiry = saved.expiresAt;
+    if (saved.refreshToken != null &&
+        expiry != null &&
+        expiry.isBefore(DateTime.now().add(_renewEarly))) {
+      return _refresh(saved);
     }
-    await _tryAdopt(token, TokenSource.githubCli, explain: true);
-  });
+    if (!await _tryAdopt(saved.accessToken, TokenSource.keyring)) return false;
+    _scheduleRefresh(saved);
+    return true;
+  }
+
+  static const _renewEarly = Duration(minutes: 1);
+
+  void _scheduleRefresh(DeviceCredentials credentials, {Duration? retryIn}) {
+    final expiry = credentials.expiresAt;
+    if (_disposed || credentials.refreshToken == null || expiry == null) return;
+    final remaining = expiry.difference(DateTime.now());
+    final delay =
+        retryIn ??
+        (remaining > _renewEarly ? remaining - _renewEarly : remaining);
+    _renewal?.cancel();
+    _renewal = Timer(delay, () async {
+      if (!await _refresh(credentials)) {
+        await signOut();
+        _error = 'Your GitHub sign-in expired. Sign in again.';
+        _notify();
+      }
+    });
+  }
+
+  /// On startup a rejected pair falls through to gh. While running, never
+  /// switch an open review to a different account without a user action.
+  Future<bool> _refresh(DeviceCredentials previous) async {
+    final generation = _generation;
+    final client = _github.newClient();
+    try {
+      final next = await _github
+          .deviceFlow(client)
+          .refresh(clientId, previous.refreshToken!);
+      if (_disposed || generation != _generation) return true;
+      if (_user == null) {
+        if (!await _tryAdopt(next.accessToken, TokenSource.keyring)) {
+          return _disposed || generation != _generation;
+        }
+      } else {
+        _adopt(next.accessToken, _source!, user: _user);
+      }
+      await _saveCredentials(next);
+      return true;
+    } on DeviceFlowException catch (e) {
+      if (_disposed || generation != _generation) return true;
+      if (e.code == 'bad_refresh_token') return false;
+      // Don't discard the only refresh token on a transient failure.
+      _adopt(
+        previous.accessToken,
+        TokenSource.keyring,
+        user: _user,
+        notice: 'Could not renew your GitHub sign-in. Retrying in a minute.',
+      );
+      _scheduleRefresh(previous, retryIn: const Duration(minutes: 1));
+      return true;
+    } finally {
+      client.close();
+    }
+  }
+
+  Future<void> _saveCredentials(DeviceCredentials credentials) async {
+    _scheduleRefresh(credentials);
+    await _save(encodeCredentials(credentials, clientId));
+  }
+
+  /// Signs in with the GitHub CLI's token. Not saved: `gh` keeps it.
+  Future<void> signInWithGitHubCli() => _attempt(() => _useCli(explain: true));
+
+  Future<void> _useCli({required bool explain}) async {
+    try {
+      final token = await _github.ghToken();
+      if (token == null) {
+        if (explain) {
+          _error =
+              'Run gh auth login --hostname github.com in a terminal, then try again.';
+        }
+        return;
+      }
+      final replacingSavedLogin = isSignedIn && source != TokenSource.githubCli;
+      if (await _tryAdopt(token, TokenSource.githubCli, explain: explain) &&
+          replacingSavedLogin) {
+        await _forget();
+      }
+    } on GhCliFailure catch (failure) {
+      if (!explain) return;
+      _error = switch (failure) {
+        GhCliFailure.unavailable =>
+          'Could not find gh. Install the GitHub CLI or sign in with your browser.',
+        GhCliFailure.accessDenied =>
+          'The system blocked access to gh. Check its permissions or choose another sign-in method.',
+        GhCliFailure.timedOut =>
+          'The GitHub CLI timed out. Check gh auth status in a terminal.',
+      };
+    }
+  }
 
   /// Signs in with a personal access token and saves it.
   Future<void> signInWithToken(String token) => _attempt(() async {
@@ -139,11 +238,16 @@ class AuthController extends ChangeNotifier {
     final controller = DeviceFlowController(
       flow: _github.deviceFlow(client),
       clientId: clientId,
-      onToken: (token) async {
-        if (!await _tryAdopt(token, TokenSource.deviceFlow, explain: true)) {
+      onToken: (credentials, cancellation) async {
+        if (!await _tryAdopt(
+          credentials.accessToken,
+          TokenSource.deviceFlow,
+          explain: true,
+          cancellation: cancellation,
+        )) {
           return _error ?? 'Sign-in failed.';
         }
-        await _save(token);
+        await _saveCredentials(credentials);
         return null;
       },
       onClose: client.close,
@@ -154,7 +258,9 @@ class AuthController extends ChangeNotifier {
 
   /// Forgets the token (and removes a saved one).
   Future<void> signOut() async {
-    await _forget();
+    _generation++;
+    _renewal?.cancel();
+    if (source != TokenSource.githubCli) await _forget();
     _token = null;
     _user = null;
     _source = null;
@@ -177,17 +283,26 @@ class AuthController extends ChangeNotifier {
   }
 
   /// Validates [token] and signs in with it. A token GitHub rejects is not
-  /// adopted; when GitHub cannot be reached it is adopted unverified.
+  /// adopted. Keep an existing login offline, but never save a new token
+  /// GitHub could not verify.
   Future<bool> _tryAdopt(
     String token,
     TokenSource source, {
     bool explain = false,
+    DeviceFlowCancellation? cancellation,
   }) async {
+    final generation = _generation;
+    bool stale() =>
+        _disposed ||
+        generation != _generation ||
+        (cancellation?.isCancelled ?? false);
     try {
       final user = await _github.viewer(token);
+      if (stale()) return false;
       _adopt(token, source, user: user);
       return true;
     } on GitHubAuthException {
+      if (stale()) return false;
       if (explain) {
         _error =
             'GitHub rejected this ${source.label}. It may be expired or '
@@ -195,19 +310,31 @@ class AuthController extends ChangeNotifier {
       }
       return false;
     } on Object catch (e) {
-      _adopt(token, source);
-      _notice =
+      if (stale()) return false;
+      final message =
           'Could not verify the sign-in with GitHub. '
           '${describeError(e, secret: token).message}';
+      if (explain) {
+        _error = message;
+        return false;
+      }
+      _adopt(token, source, notice: message);
       return true;
     }
   }
 
-  void _adopt(String token, TokenSource source, {GitHubUser? user}) {
+  void _adopt(
+    String token,
+    TokenSource source, {
+    GitHubUser? user,
+    String? notice,
+  }) {
+    _generation++;
+    _renewal?.cancel();
     _token = token;
     _source = source;
     _user = user;
-    _notice = null;
+    _notice = notice;
     _error = null;
     _set(AuthStatus.signedIn);
   }
@@ -215,6 +342,10 @@ class AuthController extends ChangeNotifier {
   Future<void> _save(String token) async {
     try {
       await _store.write(token);
+      if (_keyringUnavailable) {
+        _keyringUnavailable = false;
+        _notify();
+      }
     } on TokenStoreUnavailableException {
       _keyringUnavailable = true;
       _notify();
@@ -241,6 +372,7 @@ class AuthController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _renewal?.cancel();
     super.dispose();
   }
 }

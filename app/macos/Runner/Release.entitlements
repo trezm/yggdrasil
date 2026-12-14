@@ -4,5 +4,23 @@
 <dict>
 	<key>com.apple.security.app-sandbox</key>
 	<true/>
+	<key>com.apple.security.network.client</key>
+	<true/>
+	<key>com.apple.security.files.user-selected.read-write</key>
+	<true/>
+	<!-- gh is a symlink into the versioned Homebrew Cellar. -->
+	<key>com.apple.security.temporary-exception.files.absolute-path.read-only</key>
+	<array>
+		<string>/opt/homebrew/bin/gh</string>
+		<string>/opt/homebrew/Cellar/gh/</string>
+		<string>/usr/local/bin/gh</string>
+		<string>/usr/local/Cellar/gh/</string>
+		<string>/opt/local/bin/gh</string>
+	</array>
+	<key>com.apple.security.temporary-exception.files.home-relative-path.read-only</key>
+	<array>
+		<string>/.config/gh/config.yml</string>
+		<string>/.config/gh/hosts.yml</string>
+	</array>
 </dict>
 </plist>

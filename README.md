@@ -78,16 +78,35 @@ this order:
 3. what you choose in the sign-in dialog: the GitHub CLI, a personal access
    token, or the OAuth device flow ("sign in with browser").
 
-The device flow needs the client id of a GitHub OAuth app with device flow
-enabled; pass yours at build time:
+To pick up a different account after `gh auth switch`, open the account menu
+and choose **Switch account… → Use gh login**. With CLI sign-in, Yggdrasil
+reads the active github.com token on each launch and leaves credential storage to
+the CLI. Signing out of Yggdrasil leaves the CLI signed in.
+
+On macOS, the sandbox permits outgoing connections, user-selected files and
+read-only access to the standard Homebrew and MacPorts `gh` installations
+and the CLI's config files in `~/.config/gh`. If Finder's `PATH` omits
+`gh`, Yggdrasil also checks `/opt/homebrew/bin`, `/usr/local/bin` and
+`/opt/local/bin`. To check the CLI account, run
+`gh auth status --hostname github.com`.
+
+**Sign in with browser** uses Yggdrasil's public GitHub OAuth client ID.
+Enter the code shown in the app at [github.com/login/device](https://github.com/login/device).
+GitHub may require separate organization approval for private repositories.
+If your CLI already has access, use **Use gh login**. The browser flow stores
+expiring credentials together in the system keyring and renews them automatically.
+
+For a separate build, override the public client ID with one from an OAuth
+app with device flow enabled. No client secret is needed.
 
 ```sh
 flutter build linux --release --dart-define=YGG_GITHUB_CLIENT_ID=<client id>
 ```
 
-Without it, the dialog offers the other two ways. Reading a pull request and
-submitting a review need the `repo` scope (classic tokens) or "Pull requests:
-read and write" (fine-grained tokens).
+An explicit empty override disables browser sign-in. For private pull
+requests the browser flow and classic tokens use the `repo` scope. For a
+fine-grained token, select the repositories to review and grant **Contents**
+read access and **Pull requests** read and write access to submit reviews.
 
 ### Reviewing
 
@@ -201,8 +220,7 @@ Other limits:
 - github.com only. Pull requests on GitHub Enterprise hosts are refused by
   the app (the command-line tool accepts them). Resolving review threads and
   suggestions are not supported.
-- The GitHub paths (loading a pull request, comments, submitting a review,
-  the device sign-in) are covered by tests against a fake API; they have not
-  been run against github.com from the environment this was built in.
-- macOS and Windows builds are set up but have only been built and run on
-  Linux so far.
+- Live macOS checks covered CLI sign-in, review requests, private pull
+  request loading and public-profile device sign-in with token renewal.
+  Tests for submitting reviews and replying to comments use a fake API.
+- The Windows build has not been verified.

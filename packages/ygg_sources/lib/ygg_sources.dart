@@ -3,8 +3,13 @@
 library;
 
 export 'src/auth/device_flow.dart'
-    show DeviceCode, DeviceFlow, DeviceFlowCancellation, DeviceFlowException;
-export 'src/auth/gh_cli.dart' show GhCli;
+    show
+        DeviceCode,
+        DeviceCredentials,
+        DeviceFlow,
+        DeviceFlowCancellation,
+        DeviceFlowException;
+export 'src/auth/gh_cli.dart' show GhCli, GhCliFailure;
 export 'src/git/git_cli.dart' show GitCli, GitException;
 export 'src/git/local_change_source.dart' show LocalGitChangeSource;
 export 'src/git/pull_request_clone.dart'

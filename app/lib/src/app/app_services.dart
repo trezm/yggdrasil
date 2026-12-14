@@ -116,7 +116,7 @@ SessionFactory liveSessionFactory(SessionStore store) => (spec, token) {
     );
   }
   http.Client? client;
-  ReviewBackend? backend;
+  GitHubReviewBackend? backend;
   if (spec case PullRequestSpec(
     :final pullRequest,
   ) when token != null && isSupportedHost(pullRequest.host)) {
@@ -132,6 +132,7 @@ SessionFactory liveSessionFactory(SessionStore store) => (spec, token) {
       store: store,
       highlighter: TreeSitterHighlighter(),
       backend: backend,
+      onTokenChanged: backend?.api.updateToken,
       onClose: client?.close,
     ),
   );

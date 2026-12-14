@@ -138,6 +138,63 @@ void main() {
       }
     });
 
+    test(
+      'retains and rotates expiring device credentials without a secret',
+      () async {
+        final f = flow();
+        final code = await f.start('client');
+        tokenResponses = [
+          () => _json({
+            'access_token': 'first',
+            'expires_in': 300,
+            'refresh_token': 'rotate-me',
+          }),
+          () => _json({
+            'access_token': 'second',
+            'expires_in': 600,
+            'refresh_token': 'next',
+          }),
+        ];
+        final first = await f.waitForCredentials(code);
+        expect(first.expiresAt, time.now.add(const Duration(seconds: 300)));
+        final next = await f.refresh(code.clientId, first.refreshToken!);
+        expect(
+          requests.last.url.toString(),
+          'https://github.com/login/oauth/access_token',
+        );
+        expect(requests.last.bodyFields, {
+          'client_id': 'client',
+          'grant_type': 'refresh_token',
+          'refresh_token': 'rotate-me',
+        });
+        expect(next.accessToken, 'second');
+        expect(next.refreshToken, 'next');
+        expect(next.expiresAt, time.now.add(const Duration(seconds: 600)));
+        expect(next.toString(), isNot(contains('second')));
+      },
+    );
+
+    test('a rejected refresh does not echo GitHub response details', () async {
+      tokenResponses = [
+        () => _json({
+          'error': 'bad_refresh_token',
+          'error_description': 'private-value',
+        }),
+      ];
+      await expectLater(
+        flow().refresh('client', 'private-value'),
+        throwsA(
+          isA<DeviceFlowException>()
+              .having((e) => e.code, 'code', 'bad_refresh_token')
+              .having(
+                (e) => e.toString(),
+                'message',
+                isNot(contains('private-value')),
+              ),
+        ),
+      );
+    });
+
     test('slow_down uses the returned interval, else adds 5 seconds', () async {
       final f = flow();
       final code = await f.start('id');
@@ -304,6 +361,49 @@ void main() {
   });
 
   group('GhCli', () {
+    test('tries Homebrew when gh is missing from the GUI PATH', () async {
+      final calls = <String>[];
+      final gh = GhCli(
+        fallbackExecutables: const [
+          '/opt/homebrew/bin/gh',
+          '/usr/local/bin/gh',
+        ],
+        runner: (exe, args, {workingDirectory, environment}) async {
+          calls.add(exe);
+          expect(args, ['auth', 'token', '--hostname', 'github.com']);
+          expect(environment?['GH_PROMPT_DISABLED'], '1');
+          if (exe == 'gh') throw ProcessException(exe, args, 'missing', 2);
+          return RunResult(exitCode: 0, stdout: utf8.encode('from-keyring\n'));
+        },
+      );
+      expect(await gh.readToken(), 'from-keyring');
+      expect(calls, ['gh', '/opt/homebrew/bin/gh']);
+    });
+
+    test('does not switch installations after a failed login', () async {
+      final gh = GhCli(
+        fallbackExecutables: const ['other-gh'],
+        runner: (exe, args, {workingDirectory, environment}) async {
+          expect(exe, 'gh');
+          return const RunResult(exitCode: 1);
+        },
+      );
+      expect(await gh.readToken(), isNull);
+    });
+
+    test(
+      'reports a blocked executable without exposing process output',
+      () async {
+        final gh = GhCli(
+          executable: '/test/gh',
+          runner: (exe, args, {workingDirectory, environment}) =>
+              throw ProcessException(exe, args, 'secret', 13),
+        );
+        await expectLater(gh.readToken(), throwsA(GhCliFailure.accessDenied));
+        expect(await gh.token(), isNull);
+      },
+    );
+
     test('returns the token from gh auth token', () async {
       final calls = <List<String>>[];
       final gh = GhCli(

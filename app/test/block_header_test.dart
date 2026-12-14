@@ -39,7 +39,8 @@ void main() {
       'src/server.rs#Server::route',
     );
     expect(find.text('Modified method'), findsOneWidget);
-    expect(find.byType(SelectableText), findsOneWidget);
+    expect(find.byType(SelectionArea), findsOneWidget);
+    expect(find.text('Server::route', findRichText: true), findsOneWidget);
     expect(find.text('src/server.rs:81'), findsOneWidget);
     expect(find.text('Called by'), findsOneWidget);
     expect(find.text('Calls'), findsOneWidget);
@@ -65,6 +66,27 @@ void main() {
     expect(viewed, [true]);
     expect(located, [1]);
   });
+
+  testWidgets(
+    'changing the selected name never updates a read-only text field',
+    (tester) async {
+      for (final id in ['src/main.rs#main', 'src/server.rs#Server::route']) {
+        await pump(tester, id);
+        await tester.pump();
+        expect(find.byType(EditableText), findsNothing);
+        expect(
+          find.descendant(
+            of: find.byType(SelectionArea),
+            matching: find.text(
+              sample.block(id).qualifiedName,
+              findRichText: true,
+            ),
+          ),
+          findsOneWidget,
+        );
+      }
+    },
+  );
 
   testWidgets('hides empty edge rows', (tester) async {
     await pump(tester, 'src/main.rs#main');

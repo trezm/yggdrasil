@@ -54,10 +54,10 @@ class _ReviewRequestsCardState extends State<ReviewRequestsCard> {
       return;
     }
     _loadedFor = token;
+    _requests = null;
     if (token == null) {
       setState(() {
         _generation++;
-        _requests = null;
         _error = null;
         _loading = false;
       });
