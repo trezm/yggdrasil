@@ -91,6 +91,38 @@ void main() {
     expect(find.text('You cannot approve this pull request.'), findsOneWidget);
   });
 
+  testWidgets('Entire keeps feedback available when a decision is blocked', (
+    tester,
+  ) async {
+    for (final draft in [true, false]) {
+      final reason = draft
+          ? 'the Change is still a draft'
+          : 'you already approved this revision';
+      await tester.pumpWidget(
+        harness(
+          SubmitReviewDialog(
+            pendingCount: 1,
+            entire: true,
+            canApprove: false,
+            restriction: reason,
+            requestChangesRestriction: draft ? reason : null,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      bool? enabled(String label) => tester
+          .widget<RadioListTile<ReviewEvent>>(
+            find.widgetWithText(RadioListTile<ReviewEvent>, label),
+          )
+          .enabled;
+      expect(enabled('Approve'), isFalse);
+      expect(enabled('Request changes'), !draft);
+      expect(enabled('Comment'), isTrue);
+      expect(_enabled(tester), isTrue);
+      expect(find.textContaining(reason), findsWidgets);
+    }
+  });
+
   testWidgets('cancel returns null', (tester) async {
     final result = await _show(tester, pending: 1);
     await tester.tap(find.text('Cancel'));

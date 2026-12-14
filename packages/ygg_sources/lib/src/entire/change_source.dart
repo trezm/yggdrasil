@@ -55,7 +55,6 @@ final class EntireChangeSource implements ChangeSource {
       merge ??= mb['mergeBaseSHA'];
       head ??= resolved.last;
     }
-    final approval = d['actions']?['approve'];
     return ChangeSetInfo(
       title: string(d['title']),
       description: d['body_document']?['text_snapshot'] as String? ?? '',
@@ -67,10 +66,11 @@ final class EntireChangeSource implements ChangeSource {
       url: ref.url,
       state: d['status'] as String?,
       isDraft: d['ready_for_review'] == false && d['status'] == 'open',
-      approvalRestriction: approval?['state'] == 'unavailable'
-          ? (approval?['reason'] as String? ?? 'approval unavailable')
-                .replaceAll('_', ' ')
-          : null,
+      approvalRestriction: EntireApi.decisionRestriction(d),
+      requestChangesRestriction: EntireApi.decisionRestriction(
+        d,
+        requestChanges: true,
+      ),
     );
   }
 

@@ -71,6 +71,27 @@ final class CommentIndex {
   /// The block [anchor] belongs to (by its last line), or null.
   String? blockOf(CommentAnchor anchor) => endRow(anchor)?.blockId;
 
+  /// The new-side lines as reviewed, without diff markers. Hunk rows are
+  /// available even for files that were too large to load in full.
+  String? selectedHeadText(ReviewAnalysis analysis, CommentAnchor anchor) {
+    final start = startRow(anchor);
+    final end = endRow(anchor);
+    if (start == null || end == null || start.blockId != end.blockId) {
+      return null;
+    }
+    final rows = analysis.diffs[end.blockId]!.rows;
+    var next = anchor.startLine ?? anchor.line;
+    final lines = <String>[];
+    for (var i = start.rowIndex; i <= end.rowIndex; i++) {
+      final row = rows[i];
+      if (row.kind == DiffRowKind.removed) continue;
+      if (row.headLine != next) return null;
+      lines.add(row.text);
+      next++;
+    }
+    return next == anchor.line + 1 ? lines.join('\n') : null;
+  }
+
   /// Whether a comment on [anchor] can be submitted: both ends are on
   /// commentable rows of the same block, in order.
   bool isPostable(CommentAnchor anchor) {

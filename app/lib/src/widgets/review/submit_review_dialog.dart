@@ -11,6 +11,7 @@ Future<(ReviewEvent, String)?> showSubmitReviewDialog(
   bool entire = false,
   String? account,
   String? restriction,
+  String? requestChangesRestriction,
   String initialBody = '',
 }) => showDialog<(ReviewEvent, String)>(
   context: context,
@@ -20,6 +21,7 @@ Future<(ReviewEvent, String)?> showSubmitReviewDialog(
     entire: entire,
     account: account,
     restriction: restriction,
+    requestChangesRestriction: requestChangesRestriction,
     initialBody: initialBody,
   ),
 );
@@ -47,6 +49,7 @@ class SubmitReviewDialog extends StatefulWidget {
     this.entire = false,
     this.account,
     this.restriction,
+    this.requestChangesRestriction,
     this.initialBody = '',
   });
 
@@ -58,6 +61,7 @@ class SubmitReviewDialog extends StatefulWidget {
   final bool entire;
   final String? account;
   final String? restriction;
+  final String? requestChangesRestriction;
   final String initialBody;
 
   @override
@@ -159,8 +163,10 @@ class _SubmitReviewDialogState extends State<SubmitReviewDialog> {
                         _option(
                           ReviewEvent.requestChanges,
                           'Request changes',
-                          'Submit feedback that must be addressed before merging.',
-                          enabled: !widget.entire || widget.canApprove,
+                          widget.requestChangesRestriction == null
+                              ? 'Submit feedback that must be addressed before merging.'
+                              : 'Unavailable · ${widget.requestChangesRestriction}',
+                          enabled: widget.requestChangesRestriction == null,
                         ),
                       ],
                     ),

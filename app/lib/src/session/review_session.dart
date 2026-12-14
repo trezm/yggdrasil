@@ -412,6 +412,11 @@ class ReviewSession extends ChangeNotifier {
           event: event,
           body: body,
           comments: sent,
+          selectedText: {
+            if (isEntire)
+              for (final draft in sent)
+                draft.id: ?_index?.selectedHeadText(analysis, draft.anchor),
+          },
         ),
       );
       if (_disposed) return;

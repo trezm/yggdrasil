@@ -165,6 +165,8 @@ class _ReviewViewState extends State<ReviewView> {
       entire: _session.isEntire,
       account: _session.entireAccount,
       restriction: _session.analysis?.info.approvalRestriction,
+      requestChangesRestriction:
+          _session.analysis?.info.requestChangesRestriction,
       initialBody: _session.reviewBody,
     );
     if (result == null) return;

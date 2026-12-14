@@ -74,6 +74,7 @@ final class ChangeSetInfo {
     this.pullRequest,
     this.isDraft = false,
     this.approvalRestriction,
+    this.requestChangesRestriction,
     this.state,
   });
 
@@ -101,6 +102,9 @@ final class ChangeSetInfo {
 
   /// Why the host will not currently accept approval from this user.
   final String? approvalRestriction;
+
+  /// A decision may be blocked independently of an existing approval.
+  final String? requestChangesRestriction;
 
   /// `open`, `closed`, `merged`; null for local change sets.
   final String? state;

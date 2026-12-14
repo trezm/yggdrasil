@@ -126,11 +126,15 @@ Open the comments button in the review toolbar to see discussions and
 agent findings, filter to agent findings, or jump to the corresponding function.
 Outdated and file-level findings stay in that list. New inline comments
 can target a line or range on the new side of a diff hunk.
+When you submit, Yggdrasil includes the selected code from the reviewed
+revision so Entire can anchor each comment. Choose a nonblank line or a
+continuous range that includes code.
 
 **Finish review** posts to Entire, including for GitHub mirrors. Open the
 GitHub PR separately to review it on GitHub. Entire publishes inline comments
 before recording an approval or change request. If the decision fails,
 the summary stays in drafts and confirmed comments leave the queue.
+You can still choose **Comment** on a draft or an already approved revision.
 
 If the inbox cannot connect, run `entire auth status` and refresh.
 On macOS the app also looks for `entire` in `~/.local/bin` and Homebrew.

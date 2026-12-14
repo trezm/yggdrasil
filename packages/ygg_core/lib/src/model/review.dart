@@ -168,6 +168,7 @@ final class ReviewSubmission {
     required this.event,
     this.body = '',
     this.comments = const [],
+    this.selectedText = const {},
   });
 
   /// Head commit the review applies to ([ChangeSetInfo.headSha]).
@@ -175,6 +176,10 @@ final class ReviewSubmission {
   final ReviewEvent event;
   final String body;
   final List<DraftComment> comments;
+
+  /// Exact reviewed lines by draft ID for hosts that require code anchors.
+  /// Derived at submission time and never persisted with the drafts.
+  final Map<String, String> selectedText;
 }
 
 final class SubmittedReview {

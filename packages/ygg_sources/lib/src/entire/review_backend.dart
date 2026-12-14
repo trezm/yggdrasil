@@ -6,9 +6,10 @@ import 'cli.dart';
 /// Inline publication and approval are separate Entire transactions.
 /// Only confirmed inline drafts can be retired on partial success.
 final class EntireDecisionFailed extends EntireException {
-  const EntireDecisionFailed()
+  const EntireDecisionFailed([String? reason])
     : super(
-        'Your inline comments were published. Entire did not confirm the decision. Check the Change before retrying the decision.',
+        reason ??
+            'Your inline comments were published. Entire did not confirm the decision. Check the Change before retrying the decision.',
       );
 }
 
@@ -157,7 +158,7 @@ final class EntireReviewBackend implements ReviewBackend {
     return _message(object(result['message']), inReplyTo);
   }
 
-  Map<String, Object?> _draft(DraftComment draft) {
+  Map<String, Object?> _draft(DraftComment draft, String? selectedText) {
     final a = draft.anchor;
     if (a.side != DiffSide.head ||
         a.startSide == DiffSide.base ||
@@ -167,15 +168,25 @@ final class EntireReviewBackend implements ReviewBackend {
         'Entire comments must refer to lines on the new side of the diff.',
       );
     }
-    final range = a.startLine != null && a.startLine != a.line;
+    final start = a.startLine ?? a.line;
+    final range = start != a.line;
+    if (selectedText == null ||
+        selectedText.trim().isEmpty ||
+        '\n'.allMatches(selectedText).length != a.line - start) {
+      final location = '${a.path}:$start${range ? '-${a.line}' : ''}';
+      throw EntireException(
+        'Entire needs the selected code for $location. Move the comment to a nonblank line or a continuous range in the new diff.',
+      );
+    }
     return {
       'client_id': draft.id,
       'body': draft.body,
       'location': {
         'file_path': a.path,
         'granularity': range ? 'range' : 'line',
-        'start_line': a.startLine ?? a.line,
+        'start_line': start,
         if (range) 'end_line': a.line,
+        'selected_text': selectedText,
       },
     };
   }
@@ -184,7 +195,10 @@ final class EntireReviewBackend implements ReviewBackend {
   Future<SubmittedReview> submit(ReviewSubmission submission) async {
     final head = sha(submission.commitId);
     final decision = submission.event != ReviewEvent.comment;
-    final comments = submission.comments.map(_draft).toList();
+    final comments = [
+      for (final draft in submission.comments)
+        _draft(draft, submission.selectedText[draft.id]),
+    ];
     final api = await _connect();
     final detail = await api.detail();
     if (detail['head_sha'] != head) {
@@ -192,12 +206,16 @@ final class EntireReviewBackend implements ReviewBackend {
         'The Change advanced or has no current revision. Reload before submitting.',
       );
     }
-    if (decision &&
-        (detail['status'] != 'open' ||
-            detail['actions']?['approve']?['state'] == 'unavailable')) {
-      throw const EntireException(
-        'This Change is not accepting decisions from your account. Reload or submit a comment instead.',
+    if (decision) {
+      final restriction = EntireApi.decisionRestriction(
+        detail,
+        requestChanges: submission.event == ReviewEvent.requestChanges,
       );
+      if (restriction != null) {
+        throw EntireException(
+          'Entire cannot record this decision because $restriction. Reload or choose Comment to leave feedback.',
+        );
+      }
     }
     if (comments.isNotEmpty || !decision) {
       final started = await api.requestJson(
@@ -257,8 +275,12 @@ final class EntireReviewBackend implements ReviewBackend {
             'Entire did not confirm the review decision.',
           );
         }
-      } on Object {
-        if (comments.isNotEmpty) throw const EntireDecisionFailed();
+      } on Object catch (error) {
+        if (comments.isNotEmpty) {
+          throw EntireDecisionFailed(
+            error is EntireException ? error.message : null,
+          );
+        }
         rethrow;
       }
     }

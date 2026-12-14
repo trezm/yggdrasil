@@ -41,6 +41,31 @@ final class EntireApi extends _RegionalApi {
     }
     return data;
   }
+
+  /// The approval button can be blocked even on an open, ready Change.
+  /// An existing approval only rules out repeating that same decision.
+  static String? decisionRestriction(
+    Map<String, dynamic> detail, {
+    bool requestChanges = false,
+  }) {
+    if (detail['status'] != 'open') return 'the Change is no longer open';
+    final action = detail['actions']?['approve'];
+    if (detail['ready_for_review'] == false ||
+        action?['reason'] == 'not_ready_for_review') {
+      return 'the Change is still a draft';
+    }
+    if (!const ['blocked', 'unavailable'].contains(action?['state'])) {
+      return null;
+    }
+    if (action['state'] == 'blocked' &&
+        action['reason'] == 'already_approved') {
+      return requestChanges ? null : 'you already approved this revision';
+    }
+    return (action['reason'] as String? ?? 'decision unavailable').replaceAll(
+      '_',
+      ' ',
+    );
+  }
 }
 
 /// Use the regional API for project data. The CLI's trail commands probe the
@@ -95,6 +120,9 @@ class _RegionalApi {
       final response = await _client.send(request).timeout(timeout);
       final code = response.statusCode;
       if (code < 200 || code >= 300) {
+        if (post != null && code >= 400 && code < 500) {
+          throw await _writeError(response, path);
+        }
         await response.stream.listen(null).cancel();
         if (code == 404 &&
             fileLimit != null &&
@@ -133,6 +161,64 @@ class _RegionalApi {
             : 'Entire did not confirm this request. Check the Change before retrying.',
       );
     }
+  }
+
+  // Entire returns problem+json. Use only known signals to choose a local
+  // message. Raw details can include the submitted code or a credential.
+  Future<EntireException> _writeError(
+    http.StreamedResponse response,
+    String path,
+  ) async {
+    final status = response.statusCode;
+    final operation = switch (path.split('/').last) {
+      'reviews' => 'start the review',
+      'comments' => 'publish the comments',
+      'approvals' => 'record the decision',
+      _ => 'post the reply',
+    };
+    var problem = '';
+    try {
+      final data = BytesBuilder(copy: false);
+      await for (final chunk in response.stream.timeout(
+        const Duration(seconds: 5),
+      )) {
+        if (data.length + chunk.length > 16384) break;
+        data.add(chunk);
+      }
+      final body = jsonDecode(utf8.decode(data.takeBytes()));
+      if (body is Map) {
+        problem = '${body['code']} ${body['detail']}'.toLowerCase();
+      }
+    } on Exception {
+      // A malformed or missing error body still has a usable HTTP status.
+    }
+    final reason = switch (status) {
+      401 => 'Run entire login in Terminal and reopen the Change.',
+      403 =>
+        'Check that your Entire CLI account has write access to the repository.',
+      404 => 'Reopen the Change and check your repository access.',
+      429 => 'The Entire rate limit was reached. Try again later.',
+      _
+          when problem.contains('selected_text') ||
+              problem.contains('location') =>
+        'Check that each inline comment selects code on the new side of the diff.',
+      _ when problem.contains('already_approved') =>
+        'You already approved this revision. Choose Comment to add feedback.',
+      _ when problem.contains('not_ready_for_review') =>
+        'This Change is a draft. Choose Comment to leave feedback.',
+      _
+          when problem.contains('head_unresolved') ||
+              problem.contains('head_mismatch') =>
+        'Reload the Change and check the new revision before submitting.',
+      409 when problem.contains('batch failed atomically') =>
+        'Entire rejected the batch. No comments from it were published.',
+      409 =>
+        'Check for an existing submission and reload the Change before retrying.',
+      _ => 'Check the Change and your review before retrying.',
+    };
+    return EntireException(
+      'Entire could not $operation (HTTP $status). $reason',
+    );
   }
 }
 

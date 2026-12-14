@@ -185,6 +185,52 @@ void main() {
   );
 
   testWidgets(
+    'Submit review uses the exact reviewed lines and preserves drafts on error',
+    (tester) async {
+      await pump(tester, review: true);
+      final single = session.addDraft(headAnchor(logChangedLine), 'Single');
+      final range = session.addDraft(
+        headAnchor(helperChangedLine, start: helperChangedLine - 1),
+        'Range',
+      );
+      backend.submitError = const EntireException('The review was rejected.');
+      await tester.tap(find.text('Finish review'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextField),
+        ),
+        'My summary',
+      );
+      await tester.pump();
+      await tester.tap(find.text('Submit review'));
+      await tester.pumpAndSettle();
+      expect(find.text('The review was rejected.'), findsOneWidget);
+      final submitted = backend.submissions.single;
+      expect(submitted.event, ReviewEvent.comment);
+      expect(submitted.body, 'My summary');
+      expect(submitted.selectedText, {
+        single.id: '  y',
+        range.id: '  a5\n  three',
+      });
+      expect(session.drafts, [single, range]);
+      expect(session.reviewBody, 'My summary');
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      backend.submitError = null;
+      await tester.tap(find.text('Finish review'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Submit review'));
+      await tester.pumpAndSettle();
+      expect(backend.submissions.last.selectedText, submitted.selectedText);
+      expect(backend.submissions.last.body, 'My summary');
+      expect(session.drafts, isEmpty);
+      expect(session.reviewBody, isEmpty);
+    },
+  );
+
+  testWidgets(
     'only confirmed inline drafts are removed if the decision fails',
     (tester) async {
       await pump(tester, review: true);

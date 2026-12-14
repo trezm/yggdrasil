@@ -145,6 +145,7 @@ ReviewSubmission review(ReviewEvent event, {bool inline = true}) =>
       event: event,
       body: 'Summary',
       comments: inline ? [draft] : [],
+      selectedText: {if (inline) draft.id: '  first();\n\tsecond();'},
     );
 
 void main() {
@@ -461,6 +462,7 @@ void main() {
                     'file_path': 'foo.dart',
                     'start_line': 2,
                     'end_line': 3,
+                    'selected_text': '  first();\n\tsecond();',
                   },
                 },
               ],
@@ -485,6 +487,76 @@ void main() {
       );
     },
   );
+
+  test('publishes a single line with its exact code and no summary', () async {
+    final single = DraftComment(
+      id: 'single',
+      createdAt: draft.createdAt,
+      body: 'Use a constant',
+      anchor: const CommentAnchor(
+        path: 'foo.dart',
+        side: DiffSide.head,
+        line: 2,
+      ),
+    );
+    const code = '  print("ø");  ';
+    final c = stub.client((r) {
+      switch (r.url.path) {
+        case path:
+          return ok(detail());
+        case '$path/reviews':
+          return ok({'review_id': 'new', 'head_sha': head});
+        case '$path/reviews/new/comments':
+          final json = payload(r);
+          expect(json, isNot(contains('summary')));
+          expect(json['comments'].single['location'], {
+            'granularity': 'line',
+            'file_path': 'foo.dart',
+            'start_line': 2,
+            'selected_text': code,
+          });
+          return ok({
+            'review': {'id': 'new'},
+            'results': [
+              {'client_id': single.id, 'status': 'created', 'comment': finding},
+            ],
+          });
+        default:
+          fail('Unexpected request');
+      }
+    });
+    await EntireReviewBackend(c, ref, cli: stub.cli).submit(
+      ReviewSubmission(
+        commitId: head,
+        event: ReviewEvent.comment,
+        comments: [single],
+        selectedText: {single.id: code},
+      ),
+    );
+  });
+
+  test('cannot post an empty or incomplete inline selection', () async {
+    for (final text in [null, '', ' \n ', 'one line']) {
+      final c = stub.client((r) => fail('Unexpected request to ${r.url.path}'));
+      await expectLater(
+        EntireReviewBackend(c, ref, cli: stub.cli).submit(
+          ReviewSubmission(
+            commitId: head,
+            event: ReviewEvent.approve,
+            comments: [draft],
+            selectedText: {draft.id: ?text},
+          ),
+        ),
+        throwsA(
+          isA<EntireException>().having(
+            (e) => e.message,
+            'location',
+            contains('foo.dart:2'),
+          ),
+        ),
+      );
+    }
+  });
 
   test(
     'both decisions bind the head and avoid starting empty reviews',
@@ -511,9 +583,128 @@ void main() {
     },
   );
 
+  test(
+    'posts summary-only feedback without a code anchor on a draft',
+    () async {
+      final c = stub.client((r) {
+        switch (r.url.path) {
+          case path:
+            return ok({...detail(), 'ready_for_review': false});
+          case '$path/reviews':
+            return ok({'review_id': 'new', 'head_sha': head});
+          case '$path/reviews/new/comments':
+            expect(payload(r), {'summary': 'Summary', 'comments': <Object>[]});
+            return ok({
+              'review': {'id': 'new'},
+              'results': null,
+            });
+          default:
+            fail('Unexpected request');
+        }
+      });
+      await EntireReviewBackend(
+        c,
+        ref,
+        cli: stub.cli,
+      ).submit(review(ReviewEvent.comment, inline: false));
+    },
+  );
+
+  test(
+    'approval restrictions distinguish an existing vote from a draft',
+    () async {
+      for (final approved in [true, false]) {
+        final c = stub.client((r) {
+          if (r.url.path == path) {
+            return ok({
+              ...detail(),
+              'ready_for_review': approved,
+              'actions': {
+                'approve': {
+                  'state': approved ? 'blocked' : 'unavailable',
+                  'reason': approved
+                      ? 'already_approved'
+                      : 'not_ready_for_review',
+                },
+              },
+            });
+          }
+          expect(approved, isTrue);
+          expect(r.url.path, '$path/approvals');
+          expect(payload(r)['event'], 'request_changes');
+          return ok({'ok': true});
+        });
+        final info = await EntireChangeSource(c, ref, cli: stub.cli).info();
+        expect(
+          info.approvalRestriction,
+          contains(approved ? 'already approved' : 'draft'),
+        );
+        final backend = EntireReviewBackend(c, ref, cli: stub.cli);
+        final submit = backend.submit(
+          review(ReviewEvent.requestChanges, inline: false),
+        );
+        if (approved) {
+          expect(info.requestChangesRestriction, isNull);
+          await submit;
+        } else {
+          expect(info.requestChangesRestriction, contains('draft'));
+          await expectLater(submit, throwsA(isA<EntireException>()));
+        }
+      }
+    },
+  );
+
+  test(
+    'explains a rejected code anchor without exposing the error body',
+    () async {
+      final c = stub.client((r) {
+        if (r.url.path == path) return ok(detail());
+        if (r.url.path == '$path/reviews') {
+          return ok({'review_id': 'new', 'head_sha': head});
+        }
+        expect(r.url.path, '$path/reviews/new/comments');
+        return http.Response(
+          jsonEncode({
+            'code': 'invalid_request',
+            'detail': 'location.selected_text must match $credential',
+          }),
+          400,
+          headers: {'content-type': 'application/problem+json'},
+        );
+      });
+      await expectLater(
+        EntireReviewBackend(
+          c,
+          ref,
+          cli: stub.cli,
+        ).submit(review(ReviewEvent.comment)),
+        throwsA(
+          isA<EntireException>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              contains('publish the comments'),
+              contains('HTTP 400'),
+              contains('selects code'),
+              isNot(contains(credential)),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+
   test('rejects moved heads and blocked approval before any POST', () async {
     for (final data in [
       {...detail(), 'head_sha': base},
+      {...detail(), 'status': 'merged'},
+      {...detail(), 'ready_for_review': false},
+      {
+        ...detail(),
+        'actions': {
+          'approve': {'state': 'blocked', 'reason': 'already_approved'},
+        },
+      },
       {
         ...detail(),
         'actions': {
