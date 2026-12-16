@@ -78,6 +78,42 @@ void main() {
     expect(find.text('Export'), findsOneWidget);
   });
 
+  testWidgets(
+    'layout follows the review, expanded context stays with the block',
+    (tester) async {
+      await open(tester, _local, analysis: version1());
+      session.select(helperId);
+      await tester.pumpAndSettle();
+      final before = find.text('Before  ·  main');
+      final reset = find.byTooltip('Reset context');
+      final earlier = find.textContaining('fn main', findRichText: true);
+      expect(before, findsNothing);
+      expect(earlier, findsNothing);
+      await tester.tap(find.byTooltip('Expand up'));
+      await tester.pumpAndSettle();
+      expect(earlier, findsOneWidget);
+      await tester.tap(find.byTooltip('Side by side'));
+      await tester.pumpAndSettle();
+      expect(earlier, findsNWidgets(2));
+      expect(before, findsOneWidget);
+      expect(find.text('After  ·  feature'), findsOneWidget);
+      await tester.tap(reset);
+      await tester.pumpAndSettle();
+      expect(earlier, findsNothing);
+      expect(reset, findsNothing);
+      await tester.tap(find.byTooltip('Expand down'));
+      await tester.pumpAndSettle();
+      expect(reset, findsOneWidget);
+      session.select(logId);
+      await tester.pumpAndSettle();
+      expect(before, findsOneWidget);
+      expect(reset, findsNothing);
+      await tester.tap(find.byTooltip('Unified'));
+      await tester.pumpAndSettle();
+      expect(before, findsNothing);
+    },
+  );
+
   testWidgets('a load error is explained and Retry loads again', (
     tester,
   ) async {

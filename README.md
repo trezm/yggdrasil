@@ -143,14 +143,22 @@ After changing your CLI account, reopen the Change.
 
 ### Reviewing
 
-- The left pane is the forest; the right pane shows the selected node's diff:
-  for a function, the whole function with the removed lines interleaved.
+- The forest is on the left and the selected node's diff is on the right.
+  **Unified** interleaves removed and added lines. **Side by side** aligns
+  the old and new versions and scrolls them together. The layout stays
+  selected as you move between nodes in the same review.
   "Called by" and "Calls" chips above the diff jump along the edges.
+- **Expand up** and **Expand down** reveal 10 lines at a time from the
+  corresponding edge of the visible code. Click the hidden line count to
+  show the entire gap. **Reset context** restores the original view.
+  Surrounding code outside the selected block is read-only and appears
+  only when available in the reviewed revision.
 - Hover a line and click the **+** in the gutter to comment. Drag from a
   **+**, or Shift-click a second one, to comment on a range. Ctrl/Cmd+Enter
   adds the comment, Esc cancels. On a pull request only the lines GitHub
-  accepts comments on offer a **+** (lines inside a diff hunk); a local review
-  accepts comments on every line shown.
+  accepts comments on offer a **+** (lines inside a diff hunk). A local review
+  accepts comments on every line in the selected block. In side-by-side
+  mode, use the **After** column to comment on unchanged lines.
 - Comments are drafts until you submit the review as a comment, an approval
   or a change request. Existing review threads are shown in place and can be
   answered.

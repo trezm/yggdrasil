@@ -57,16 +57,18 @@ final class DiffModel {
         );
       }
     }
-    for (final r in rows) {
-      final width = r.text.contains('\t')
-          ? expandTabs(r.text).$1.length
-          : r.text.length;
-      if (width > maxColumns) maxColumns = width;
-      final line = r.baseLine ?? 0;
-      final head = r.headLine ?? 0;
-      final biggest = line > head ? line : head;
-      if (biggest > maxLineNumber) maxLineNumber = biggest;
-    }
+    rows.forEach(measure);
+  }
+
+  void measure(DiffRow r) {
+    final width = r.text.contains('\t')
+        ? expandTabs(r.text).$1.length
+        : r.text.length;
+    if (width > maxColumns) maxColumns = width;
+    final line = r.baseLine ?? 0;
+    final head = r.headLine ?? 0;
+    final biggest = line > head ? line : head;
+    if (biggest > maxLineNumber) maxLineNumber = biggest;
   }
 
   final ChangeBlock block;
@@ -102,9 +104,10 @@ final class DiffModel {
   List<HighlightToken> tokensFor(
     DiffRow row,
     FileHighlights? base,
-    FileHighlights? head,
-  ) {
-    final (source, line) = row.kind == DiffRowKind.removed
+    FileHighlights? head, {
+    DiffSide? column,
+  }) {
+    final (source, line) = (column ?? row.side) == DiffSide.base
         ? (base, row.baseLine)
         : (head, row.headLine);
     if (source == null || line == null || line < 1 || line > source.length) {

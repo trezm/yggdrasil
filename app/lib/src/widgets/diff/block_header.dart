@@ -15,6 +15,9 @@ class BlockHeader extends StatelessWidget {
     this.onViewedChanged,
     this.onOpenBlock,
     this.onTapLocation,
+    this.sideBySide = false,
+    this.onLayoutChanged,
+    this.onReset,
   });
 
   final ChangeBlock block;
@@ -29,6 +32,9 @@ class BlockHeader extends StatelessWidget {
 
   /// Called when the `path:line` location is activated (copy / open).
   final VoidCallback? onTapLocation;
+  final bool sideBySide;
+  final ValueChanged<bool>? onLayoutChanged;
+  final VoidCallback? onReset;
 
   @override
   Widget build(BuildContext context) {
@@ -103,24 +109,60 @@ class BlockHeader extends StatelessWidget {
               ),
             ],
           ),
-          Tooltip(
-            message: 'Copy location',
-            child: InkWell(
-              onTap: onTapLocation,
-              borderRadius: BorderRadius.circular(4),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 2),
-                child: Text(
-                  location,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.dimmedText,
-                    decoration: onTapLocation == null
-                        ? null
-                        : TextDecoration.underline,
-                    decorationColor: colors.dimmedText.withValues(alpha: 0.5),
+          LayoutBuilder(
+            builder: (context, constraints) => Row(
+              children: [
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Tooltip(
+                      message: 'Copy location',
+                      child: InkWell(
+                        onTap: onTapLocation,
+                        borderRadius: BorderRadius.circular(4),
+                        child: Padding(
+                          padding: const EdgeInsets.all(2),
+                          child: Text(
+                            location,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.dimmedText,
+                              decoration: onTapLocation == null
+                                  ? null
+                                  : TextDecoration.underline,
+                              decorationColor: colors.dimmedText.withValues(
+                                alpha: 0.5,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
-              ),
+                if (onReset != null)
+                  IconButton(
+                    tooltip: 'Reset context',
+                    icon: const Icon(Icons.unfold_less, size: 17),
+                    constraints: const BoxConstraints.tightFor(
+                      width: 30,
+                      height: 30,
+                    ),
+                    padding: EdgeInsets.zero,
+                    onPressed: onReset,
+                  ),
+                if (onLayoutChanged case final change?) ...[
+                  const SizedBox(width: 8),
+                  _LayoutSwitch(
+                    compact:
+                        constraints.maxWidth <
+                        510 * MediaQuery.textScalerOf(context).scale(1),
+                    sideBySide: sideBySide,
+                    onChanged: change,
+                  ),
+                ],
+              ],
             ),
           ),
           if (incoming.isNotEmpty)
@@ -140,6 +182,81 @@ class BlockHeader extends StatelessWidget {
               onOpenBlock: onOpenBlock,
             ),
         ],
+      ),
+    );
+  }
+}
+
+class _LayoutSwitch extends StatelessWidget {
+  const _LayoutSwitch({
+    required this.compact,
+    required this.sideBySide,
+    required this.onChanged,
+  });
+
+  final bool compact;
+  final bool sideBySide;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    Widget option(bool split, String label) {
+      final active = sideBySide == split;
+      final color = active
+          ? scheme.onSecondaryContainer
+          : scheme.onSurfaceVariant;
+      return Tooltip(
+        message: label,
+        child: Semantics(
+          button: true,
+          selected: active,
+          label: compact ? label : null,
+          child: Material(
+            color: active ? scheme.secondaryContainer : Colors.transparent,
+            borderRadius: BorderRadius.circular(5),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(5),
+              onTap: () => onChanged(split),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    RotatedBox(
+                      quarterTurns: split ? 1 : 0,
+                      child: Icon(Icons.splitscreen, size: 16, color: color),
+                    ),
+                    if (!compact) ...[
+                      const SizedBox(width: 5),
+                      Text(
+                        label,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: color,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      height: 30,
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(7),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [option(false, 'Unified'), option(true, 'Side by side')],
       ),
     );
   }

@@ -64,7 +64,7 @@ void main() {
       rows,
       pinned: const {},
       attached: const {0},
-      expandedRuns: const {},
+      expandedRuns: const [],
     );
     expect(items[0], isA<RowItem>());
     expect(items[1], isA<AttachmentItem>());
@@ -74,10 +74,26 @@ void main() {
       rows,
       pinned: const {},
       attached: const {},
-      expandedRuns: const {4},
+      expandedRuns: const [(4, 30)],
     );
     expect(expanded.whereType<CollapsedItem>(), isEmpty);
     expect(expanded, hasLength(30));
+  });
+
+  test('a new comment in expanded code leaves both halves visible', () {
+    final rows = [for (var i = 1; i <= 60; i++) _ctx(i)];
+    final items = layoutDiff(
+      rows,
+      pinned: const {30},
+      attached: const {30},
+      expandedRuns: const [(3, 13), (13, 60)],
+    );
+    expect(items.whereType<CollapsedItem>(), isEmpty);
+    expect(
+      items.whereType<RowItem>().map((r) => r.row),
+      List.generate(60, (i) => i),
+    );
+    expect((items[31] as AttachmentItem).row, 30);
   });
 
   test(

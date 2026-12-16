@@ -38,43 +38,116 @@ class DiffGapRow extends StatelessWidget {
   }
 }
 
-/// A collapsed run of unchanged lines; activating it expands the run.
+/// Directional controls reveal the lines nearest the neighbouring code.
+/// The count in the middle still opens the whole gap in one click.
 class DiffCollapsedRow extends StatelessWidget {
+  static const height = 30.0;
+
   const DiffCollapsedRow({
     super.key,
     required this.count,
     required this.onExpand,
+    this.onExpandUp,
+    this.onExpandDown,
+    this.surrounding = false,
   });
 
   final int count;
   final VoidCallback onExpand;
+  final VoidCallback? onExpandUp;
+  final VoidCallback? onExpandDown;
+  final bool surrounding;
 
   @override
   Widget build(BuildContext context) {
     final colors = ReviewColors.of(context);
-    final label = '$count unchanged lines';
+    final scheme = Theme.of(context).colorScheme;
+    final noun = count == 1 ? 'line' : 'lines';
+    final label = surrounding
+        ? '$count surrounding $noun'
+        : '$count unchanged $noun';
     return SelectionContainer.disabled(
       child: Material(
         color: colors.gapRow,
-        child: InkWell(
-          onTap: onExpand,
-          child: Tooltip(
-            message: 'Show $count unchanged lines',
-            child: SizedBox(
-              height: kCodeRowHeight + 4,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final compact = constraints.maxWidth < 490;
+            Widget action(String title, IconData icon, VoidCallback callback) =>
+                Tooltip(
+                  message: title,
+                  child: InkWell(
+                    onTap: callback,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(icon, size: 16, color: scheme.primary),
+                          if (!compact) ...[
+                            const SizedBox(width: 5),
+                            Text(
+                              title,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: scheme.primary,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+            return SizedBox(
+              height: height,
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const SizedBox(width: 12),
-                  Icon(Icons.unfold_more, size: 15, color: colors.gapText),
-                  const SizedBox(width: 6),
-                  Text(
-                    label,
-                    style: TextStyle(fontSize: 11.5, color: colors.gapText),
+                  if (onExpandUp case final up?)
+                    action('Expand up', Icons.keyboard_arrow_up, up),
+                  if (onExpandDown case final down?)
+                    action('Expand down', Icons.keyboard_arrow_down, down),
+                  VerticalDivider(
+                    width: 1,
+                    indent: 6,
+                    endIndent: 6,
+                    color: scheme.outlineVariant,
+                  ),
+                  Expanded(
+                    child: Tooltip(
+                      message: 'Show all $count $noun',
+                      child: InkWell(
+                        onTap: onExpand,
+                        child: Row(
+                          children: [
+                            const SizedBox(width: 12),
+                            Icon(
+                              Icons.unfold_more,
+                              size: 15,
+                              color: colors.gapText,
+                            ),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: colors.gapText,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
                 ],
               ),
-            ),
-          ),
+            );
+          },
         ),
       ),
     );

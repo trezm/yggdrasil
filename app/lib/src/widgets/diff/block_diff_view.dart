@@ -27,6 +27,13 @@ class BlockDiffView extends StatefulWidget {
     super.key,
     required this.block,
     required this.diff,
+    this.file,
+    this.headText,
+    this.sideBySide = false,
+    this.baseLabel = '',
+    this.headLabel = '',
+    this.resetContext = 0,
+    this.onExpanded,
     this.graph,
     this.outgoing,
     this.headHighlights,
@@ -47,6 +54,15 @@ class BlockDiffView extends StatefulWidget {
 
   final ChangeBlock block;
   final BlockDiff diff;
+
+  /// The file and its reviewed contents provide context outside the block.
+  final FileChange? file;
+  final String? headText;
+  final bool sideBySide;
+  final String baseLabel;
+  final String headLabel;
+  final int resetContext;
+  final VoidCallback? onExpanded;
 
   /// Used to name call-site link targets and, when [outgoing] is null, to
   /// find the block's outgoing edges.
@@ -98,7 +114,9 @@ class BlockDiffView extends StatefulWidget {
 
 class _BlockDiffViewState extends State<BlockDiffView> {
   final ScrollController _vertical = ScrollController();
-  final ScrollController _horizontal = ScrollController();
+  final ScrollController _horizontal = ScrollController(
+    keepScrollOffset: false,
+  );
   final ValueNotifier<double> _hOffset = ValueNotifier(0);
 
   /// Used instead of [_hOffset] while everything fits, so a stale offset
@@ -110,7 +128,10 @@ class _BlockDiffViewState extends State<BlockDiffView> {
   final TextEditingController _editText = TextEditingController();
   final Map<int, ReplyState> _replies = {};
   final Map<int, BuildContext> _rowContexts = {};
-  final Set<int> _expandedRuns = {};
+  final _expandedRuns = <(int, int)>[];
+  DiffContext? _contextRows;
+  Map<int, CollapsedItem> _gaps = const {};
+  int? _keepRow;
 
   late DiffModel _model;
 
@@ -124,6 +145,8 @@ class _BlockDiffViewState extends State<BlockDiffView> {
   @override
   void initState() {
     super.initState();
+    _loadContext();
+    _gaps = _contextRows?.gaps(widget.diff.rows) ?? const {};
     _model = _buildModel();
     _pendingReveal = widget.revealThread != null;
     _horizontal.addListener(() => _hOffset.value = _horizontal.offset);
@@ -135,18 +158,72 @@ class _BlockDiffViewState extends State<BlockDiffView> {
     if (widget.revealThread != old.revealThread) {
       _pendingReveal = widget.revealThread != null;
     }
-    if (old.block.id != widget.block.id || old.diff != widget.diff) {
+    final fileChanged =
+        old.file != widget.file || old.headText != widget.headText;
+    if (fileChanged) _loadContext();
+    final blockChanged =
+        fileChanged ||
+        old.block.id != widget.block.id ||
+        old.diff != widget.diff;
+    if (blockChanged) {
+      _gaps = _contextRows?.gaps(widget.diff.rows) ?? const {};
       _range = null;
       _rangeOrigin = null;
       _editingDraft = null;
-      _expandedRuns.clear();
       _hovered.value = null;
+    }
+    if (blockChanged || old.resetContext != widget.resetContext) {
+      _keepRow = null;
+      _expandedRuns.clear();
       if (_vertical.hasClients) _vertical.jumpTo(0);
-      if (_horizontal.hasClients) _horizontal.jumpTo(0);
+      _resetHorizontal();
+    } else if (old.sideBySide != widget.sideBySide) {
+      _keepRow = _visibleRow();
+      _resetHorizontal();
     }
     // Always rebuilt (linear in the rows): callers may mutate their comment
     // lists in place, so identity checks could miss changes.
     _model = _buildModel();
+  }
+
+  void _resetHorizontal() {
+    if (_horizontal.hasClients) _horizontal.jumpTo(0);
+    _hOffset.value = 0;
+  }
+
+  void _loadContext() {
+    final file = widget.file;
+    _contextRows =
+        file == null || file.isBinary || file.path != widget.block.path
+        ? null
+        : DiffContext(file, widget.headText);
+  }
+
+  DiffRow _rowAt(int index) {
+    final rows = widget.diff.rows;
+    return index < rows.length
+        ? rows[index]
+        : _contextRows!.rowAt(index - rows.length);
+  }
+
+  int? _visibleRow() {
+    if (!_vertical.hasClients || _vertical.offset == 0) return null;
+    final position = _vertical.position;
+    final pivot = position.pixels + position.viewportDimension * 0.18;
+    var distance = double.infinity;
+    int? nearest;
+    for (final entry in _rowContexts.entries) {
+      final box = entry.value.findRenderObject();
+      if (box == null || !box.attached) continue;
+      final top = RenderAbstractViewport.of(
+        box,
+      ).getOffsetToReveal(box, 0).offset;
+      if ((top - pivot).abs() < distance) {
+        distance = (top - pivot).abs();
+        nearest = entry.key;
+      }
+    }
+    return nearest;
   }
 
   @override
@@ -195,6 +272,12 @@ class _BlockDiffViewState extends State<BlockDiffView> {
       if (box is! RenderBox || !box.attached) continue;
       final local = box.globalToLocal(global);
       if (local.dy >= 0 && local.dy < box.size.height) {
+        if (widget.sideBySide &&
+            _rowAt(index).kind != DiffRowKind.context &&
+            !box.size.contains(local)) {
+          continue;
+        }
+        if (index >= widget.diff.rows.length) continue;
         final range = _model.clampRange(origin, index);
         if (range != _range) setState(() => _range = range);
         return;
@@ -256,12 +339,21 @@ class _BlockDiffViewState extends State<BlockDiffView> {
       ..._model.draftsByRow.keys,
       if (range != null) range.$2,
     };
-    final items = layoutDiff(
+    final unified = layoutDiff(
       rows,
       pinned: {...attached, ...rangeRows},
       attached: attached,
       expandedRuns: _expandedRuns,
+      gaps: _gaps,
     );
+    for (final item in unified) {
+      if (item is RowItem && item.row >= rows.length) {
+        _model.measure(_rowAt(item.row));
+      }
+    }
+    final items = widget.sideBySide ? splitDiff(unified, _rowAt) : unified;
+    final keepRow = _keepRow;
+    _keepRow = null;
     if (_pendingReveal) {
       _pendingReveal = false;
       final target = widget.revealThread;
@@ -271,20 +363,27 @@ class _BlockDiffViewState extends State<BlockDiffView> {
           break;
         }
       }
+    } else if (keepRow != null) {
+      _revealRow(items, keepRow);
     }
     final digits = _model.maxLineNumber.toString().length.clamp(3, 7);
     final metrics = GutterMetrics(
+      split: widget.sideBySide,
       lineNumberWidth: digits * _charWidth(codeTextStyle(fontSize: 11.5)) + 14,
     );
     final contentWidth = _model.maxColumns * _charWidth(codeTextStyle()) + 40;
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final codeViewport = constraints.maxWidth - metrics.width;
+        final extraWidth = widget.sideBySide
+            ? (constraints.maxWidth + 1) / 2
+            : 0.0;
+        final codeViewport = constraints.maxWidth - extraWidth - metrics.width;
         final scrollsHorizontally = contentWidth > codeViewport;
         _scrollsHorizontally = scrollsHorizontally;
         return Column(
           children: [
+            if (widget.sideBySide) _columnLabels(),
             Expanded(
               child: Listener(
                 onPointerSignal: _onPointerSignal,
@@ -305,7 +404,7 @@ class _BlockDiffViewState extends State<BlockDiffView> {
               HorizontalCodeScrollbar(
                 controller: _horizontal,
                 leading: metrics.width,
-                contentWidth: contentWidth,
+                contentWidth: contentWidth + extraWidth,
               ),
           ],
         );
@@ -319,10 +418,14 @@ class _BlockDiffViewState extends State<BlockDiffView> {
   void _revealRow(List<DiffItem> items, int row) {
     final request = widget.revealThread;
     final diff = widget.diff;
-    final positions = <int, int>{
-      for (final (i, item) in items.indexed)
-        if (item is RowItem) item.row: i,
-    };
+    final positions = <int, int>{};
+    for (final (i, item) in items.indexed) {
+      if (item is RowItem) positions[item.row] = i;
+      if (item is SplitItem) {
+        if (item.before case final left?) positions[left] = i;
+        if (item.after case final right?) positions[right] = i;
+      }
+    }
     final target = positions[row];
     if (target == null) return;
     void align(int attempts) {
@@ -381,12 +484,114 @@ class _BlockDiffViewState extends State<BlockDiffView> {
     );
   }
 
+  void _expand(CollapsedItem item, {bool? up}) {
+    widget.onExpanded?.call();
+    final partial = up != null && item.count > kExpandLines;
+    final start = partial && up ? item.end - kExpandLines : item.start;
+    final end = partial && !up ? item.start + kExpandLines : item.end;
+    setState(() {
+      _expandedRuns
+        ..add((start, end))
+        ..sort((a, b) => a.$1.compareTo(b.$1));
+    });
+    // A click at the bottom of the viewport can otherwise reveal code
+    // entirely below the fold. Scroll only as far as needed to show it.
+    final last = start + (end - start).clamp(1, kExpandLines) - 1;
+    final diff = widget.diff;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_vertical.hasClients || widget.diff != diff) return;
+      final box = _rowContexts[last]?.findRenderObject();
+      if (box == null || !box.attached) return;
+      final position = _vertical.position;
+      final bottom = RenderAbstractViewport.of(box).getOffsetToReveal(box, 1);
+      // Keep the down arrow available for another click.
+      final margin = end < item.end ? DiffCollapsedRow.height : 0.0;
+      if (bottom.offset + margin > position.pixels) {
+        position.jumpTo(
+          (bottom.offset + margin).clamp(0.0, position.maxScrollExtent),
+        );
+      }
+    });
+  }
+
+  Widget _pair(Widget before, Widget after) => Row(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Expanded(child: before),
+      VerticalDivider(
+        width: 1,
+        thickness: 1,
+        color: Theme.of(context).colorScheme.outlineVariant,
+      ),
+      Expanded(child: after),
+    ],
+  );
+
+  Widget _columnLabels() {
+    final theme = Theme.of(context);
+    Widget label(String title, String ref) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Text(
+          ref.isEmpty ? title : '$title  ·  $ref',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ),
+    );
+    return ColoredBox(
+      color: theme.colorScheme.surfaceContainerLow,
+      child: SizedBox(
+        height: 26,
+        child: _pair(
+          label('Before', widget.baseLabel),
+          label('After', widget.headLabel),
+        ),
+      ),
+    );
+  }
+
+  Widget _cell(
+    int? index,
+    GutterMetrics metrics,
+    Set<int> rangeRows, [
+    DiffSide? side,
+  ]) {
+    if (index == null) {
+      return ColoredBox(
+        color: Theme.of(context).colorScheme.surfaceContainerLow,
+      );
+    }
+    final row = _rowAt(index);
+    final code = _codeRow(index, row, metrics, rangeRows, side);
+    // Both cells of an unchanged pair represent a single comment anchor.
+    if (side == DiffSide.base && row.kind == DiffRowKind.context) return code;
+    return RowSlot(index: index, registry: _rowContexts, child: code);
+  }
+
   Widget _item(DiffItem item, GutterMetrics metrics, Set<int> rangeRows) {
     switch (item) {
-      case CollapsedItem(:final start, :final count):
+      case CollapsedItem():
         return DiffCollapsedRow(
-          count: count,
-          onExpand: () => setState(() => _expandedRuns.add(start)),
+          count: item.count,
+          surrounding: item.surrounding,
+          onExpand: () => _expand(item),
+          onExpandUp: item.canExpandUp ? () => _expand(item, up: true) : null,
+          onExpandDown: item.canExpandDown
+              ? () => _expand(item, up: false)
+              : null,
+        );
+      case SplitItem(:final before, :final after):
+        return SizedBox(
+          height: kCodeRowHeight,
+          child: _pair(
+            _cell(before, metrics, rangeRows, DiffSide.base),
+            _cell(after, metrics, rangeRows, DiffSide.head),
+          ),
         );
       case AttachmentItem(:final row):
         return Padding(
@@ -399,15 +604,11 @@ class _BlockDiffViewState extends State<BlockDiffView> {
           ),
         );
       case RowItem(:final row):
-        final r = widget.diff.rows[row];
+        final r = _rowAt(row);
         if (r.kind == DiffRowKind.gap) {
           return DiffGapRow(hiddenLines: r.hiddenLines);
         }
-        return RowSlot(
-          index: row,
-          registry: _rowContexts,
-          child: _codeRow(row, r, metrics, rangeRows),
-        );
+        return _cell(row, metrics, rangeRows);
     }
   }
 
@@ -416,16 +617,25 @@ class _BlockDiffViewState extends State<BlockDiffView> {
     DiffRow row,
     GutterMetrics metrics,
     Set<int> rangeRows,
+    DiffSide? column,
   ) {
     final colors = ReviewColors.of(context);
     final commentingEnabled = widget.onAddDraft != null;
-    final canComment = commentingEnabled && _model.commentable[index];
+    final surrounding = index >= widget.diff.rows.length;
+    final oldContext =
+        column == DiffSide.base && row.kind == DiffRowKind.context;
+    final canComment =
+        commentingEnabled &&
+        !surrounding &&
+        !oldContext &&
+        _model.commentable[index];
     final span = buildCodeSpan(
       text: row.text,
       tokens: _model.tokensFor(
         row,
         widget.baseHighlights,
         widget.headHighlights,
+        column: column,
       ),
       links: _model.linksByRow[index] ?? const [],
       colors: colors,
@@ -442,6 +652,7 @@ class _BlockDiffViewState extends State<BlockDiffView> {
     );
     return DiffCodeRow(
       row: row,
+      column: column,
       index: index,
       code: span,
       metrics: metrics,
@@ -455,6 +666,10 @@ class _BlockDiffViewState extends State<BlockDiffView> {
           : null,
       notCommentableReason: !commentingEnabled
           ? null
+          : surrounding
+          ? 'Surrounding code outside the selected block is read-only'
+          : oldContext && _model.commentable[index]
+          ? 'Comment on unchanged code in the After column'
           : widget.headOnly && row.side == DiffSide.base
           ? 'Entire comments must be on the new side of the diff'
           : kNotCommentableMessage,

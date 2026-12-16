@@ -3,7 +3,14 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:yggdrasil/src/theme/code_font.dart';
 
-const _material = '/opt/flutter/bin/cache/artifacts/material_fonts';
+// flutter_tester runs from <artifacts>/engine/<platform>. Also support
+// SDKs outside /opt and the standard macOS monospace font.
+final _material = [
+  if (Platform.environment['FLUTTER_ROOT'] case final root?)
+    '$root/bin/cache/artifacts/material_fonts',
+  '${File(Platform.resolvedExecutable).parent.parent.parent.path}/material_fonts',
+  '/opt/flutter/bin/cache/artifacts/material_fonts',
+].firstWhere((path) => Directory(path).existsSync(), orElse: () => '');
 const _jetbrains = '/usr/share/fonts/truetype/jetbrains-mono';
 const _dejavu = '/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf';
 
@@ -30,7 +37,9 @@ Future<bool> loadRealFonts() async {
     for (final s in ['Regular', 'Bold', 'Italic', 'Medium'])
       '$_jetbrains/JetBrainsMono-$s.ttf',
   ];
-  if (!mono.every((p) => File(p).existsSync())) mono = [_dejavu];
+  if (!mono.every((p) => File(p).existsSync())) {
+    mono = [Platform.isMacOS ? '/System/Library/Fonts/SFNSMono.ttf' : _dejavu];
+  }
   if (![...roboto, icons, ...mono].every((p) => File(p).existsSync())) {
     return _loaded = false;
   }

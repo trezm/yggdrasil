@@ -12,7 +12,9 @@ const String kNotCommentableMessage =
 /// Fixed column widths of the diff gutter.
 @immutable
 final class GutterMetrics {
-  const GutterMetrics({required this.lineNumberWidth});
+  const GutterMetrics({required this.lineNumberWidth, this.split = false});
+
+  final bool split;
 
   /// Width of one line-number column.
   final double lineNumberWidth;
@@ -24,7 +26,8 @@ final class GutterMetrics {
   static const double markerWidth = 16;
 
   /// Total gutter width; code starts here.
-  double get width => 2 * lineNumberWidth + buttonWidth + markerWidth;
+  double get width =>
+      (split ? 1 : 2) * lineNumberWidth + buttonWidth + markerWidth;
 }
 
 /// Interaction hooks of a commentable row.
@@ -62,12 +65,14 @@ class DiffCodeRow extends StatelessWidget {
     required this.index,
     required this.hoveredRow,
     required this.selected,
+    this.column,
     this.actions,
     this.notCommentableReason,
     this.coveredBy,
   });
 
   final DiffRow row;
+  final DiffSide? column;
   final InlineSpan code;
   final GutterMetrics metrics;
 
@@ -129,8 +134,8 @@ class DiffCodeRow extends StatelessWidget {
       color: selected ? Colors.transparent : gutterColor ?? Colors.transparent,
       child: Row(
         children: [
-          number(row.baseLine),
-          number(row.kind == DiffRowKind.removed ? null : row.headLine),
+          if (column != DiffSide.head) number(row.baseLine),
+          if (column != DiffSide.base) number(row.headLine),
           SizedBox(
             width: GutterMetrics.buttonWidth,
             child: actions == null

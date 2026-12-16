@@ -69,6 +69,16 @@ void main() {
       await saveScreenshot(tester, 'sample_overview_$theme');
     });
 
+    screenshotTest('side-by-side review ($theme)', (tester) async {
+      await _open(tester, selected: _handle, dark: dark);
+      await tester.tap(find.byTooltip('Side by side'));
+      await tester.pumpAndSettle();
+      await saveScreenshot(tester, 'sample_split_$theme');
+      await tester.tap(find.byTooltip('Expand down').first);
+      await tester.pumpAndSettle();
+      await saveScreenshot(tester, 'sample_split_context_$theme');
+    });
+
     screenshotTest('composer with a multi-line range ($theme)', (tester) async {
       await _open(tester, selected: _route, dark: dark);
       await tester.tap(_plus('${_headLine(_route, 'authorize(req)?;')}'));
